@@ -6,7 +6,16 @@ const path = require('node:path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mining-notify-'));
 
+// Keep notifier tests off the real Telegram transport and its DB initialization.
+const telegramCalls = [];
+const telegramPath = require.resolve('../dist/services/telegram.service.js');
+require.cache[telegramPath] = {
+  id: telegramPath, filename: telegramPath, loaded: true,
+  exports: { sendSmartAlert: async (payload) => { telegramCalls.push(payload); } },
+};
+
 const notifier = require('../dist/services/notifier.service.js');
+const logger = require('../dist/utils/logger.js').default;
 
 const alert = {
   severity: 'critical',
@@ -275,6 +284,70 @@ test('severity maps to distinct ntfy priorities', async () => {
   });
 });
 
+
+// --- audience policy (DMI-274) ----------------------------------------------
+// Exact strings only: typos must warn and retain the legacy delivery policy.
+for (const channel of ['ntfy', 'telegram', 'log', 'none']) {
+  for (const audience of ['agent', 'digest']) {
+    test(`${audience} never sends on ${channel} and counts exactly once`, async () => {
+      await withChannel(channel, async () => {
+        await withEnv({ NTFY_TOPIC: 'test-topic' }, async () => {
+          await withPost(() => ({ status: 200 }), async (calls) => {
+            telegramCalls.length = 0;
+            const result = await notifier.notifyAlert({ ...alert, audience });
+            assert.deepStrictEqual(result, {
+              channel, outcome: 'not_delivered',
+              reason: `audience=${audience}: no immediate notification`,
+            });
+            assert.deepStrictEqual(notifier.getNotificationMetrics(), [
+              { channel, outcome: 'not_delivered', count: 1 },
+            ]);
+            assert.strictEqual(calls.length, 0);
+            assert.strictEqual(telegramCalls.length, 0);
+          });
+        });
+      });
+    });
+  }
+}
+
+for (const audience of [undefined, 'human_urgent', 'typo', 'Agent', 'digest ', ' human_urgent', '']) {
+  for (const channel of ['ntfy', 'telegram']) {
+    for (const excluded of [undefined, 'component', 'alertname']) {
+      test(`audience=${JSON.stringify(audience)} ${channel} retains legacy policy (${excluded || 'allowed'})`, async (t) => {
+        const warn = t.mock.method(logger, 'warn', () => {});
+        await withChannel(channel, async () => {
+          await withEnv({
+            NTFY_TOPIC: 'test-topic',
+            ALERT_NOTIFY_EXCLUDE_COMPONENTS: excluded === 'component' ? 'miner' : undefined,
+            ALERT_NOTIFY_EXCLUDE_ALERTS: excluded === 'alertname' ? 'MinerErrors' : undefined,
+          }, async () => {
+            await withPost(() => ({ status: 200 }), async (calls) => {
+              telegramCalls.length = 0;
+              const request = { ...alert, component: 'miner', alertName: 'MinerErrors' };
+              if (audience !== undefined) request.audience = audience;
+              const result = await notifier.notifyAlert(request);
+              const outcome = excluded ? 'not_delivered' : channel === 'ntfy' ? 'delivered' : 'unverified';
+              assert.strictEqual(result.channel, channel);
+              assert.strictEqual(result.outcome, outcome);
+              if (excluded) assert.match(result.reason, new RegExp(`${excluded}=`));
+              assert.strictEqual(calls.length, !excluded && channel === 'ntfy' ? 1 : 0);
+              assert.strictEqual(telegramCalls.length, !excluded && channel === 'telegram' ? 1 : 0);
+              assert.deepStrictEqual(notifier.getNotificationMetrics(), [{ channel, outcome, count: 1 }]);
+              const unknown = audience !== undefined && audience !== 'human_urgent';
+              assert.strictEqual(warn.mock.calls.length, unknown ? 1 : 0);
+              if (unknown) {
+                const [message, context] = warn.mock.calls[0].arguments;
+                assert.match(message, /Unknown alert audience.*legacy/);
+                assert.strictEqual(context.audience, audience);
+              }
+            });
+          });
+        });
+      });
+    }
+  }
+}
 
 // --- suppression policy (DMI-79) --------------------------------------------
 // This farm runs old ASICs to failure: 38 of the 41 alerts standing on

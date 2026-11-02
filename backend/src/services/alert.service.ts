@@ -323,6 +323,7 @@ export const processAlertWebhook = async (payload: any): Promise<void> => {
             // recorded either way; this only decides whether it reaches a phone.
             component: alertData.labels?.component,
             alertName: alertData.name,
+            audience: alertData.labels?.audience,
           });
           
           const recipientInfo = alertData.isFarmWide ? 'all users' : `${alertData.recipients?.length || 0} owner(s)`;
@@ -353,6 +354,7 @@ export const processAlertWebhook = async (payload: any): Promise<void> => {
           // "it's over" must be too, or the phone only ever gets half a story.
           component: alertData.labels?.component,
           alertName: alertData.name,
+          audience: alertData.labels?.audience,
         });
         
         logger.info(
