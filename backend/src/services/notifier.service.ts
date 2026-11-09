@@ -46,6 +46,12 @@ export interface NotifyRequest {
   component?: string;
   /** The rule's name (`alertname`), for per-rule suppression. */
   alertName?: string;
+  /**
+   * Exact rule label: human_urgent retains legacy policy (including exclusions);
+   * agent/digest never send immediately. Missing retains legacy policy; any
+   * other value warns and retains it. No case/whitespace normalization.
+   */
+  audience?: string;
 }
 
 export interface NotifyResult {
@@ -257,6 +263,21 @@ const logStub = (alert: NotifyRequest, reason: string): NotifyResult => {
 export const notifyAlert = async (alert: NotifyRequest): Promise<NotifyResult> => {
   const channel = getNotifyChannel();
   let result: NotifyResult;
+
+  // Audience gates notification only, never the upstream alert record.
+  if (alert.audience === 'agent' || alert.audience === 'digest') {
+    const reason = `audience=${alert.audience}: no immediate notification`;
+    logger.warn('ALERT NOT DELIVERED', { service: 'notifier', channel, reason });
+    result = { channel, outcome: 'not_delivered', reason };
+    count(result.channel, result.outcome);
+    return result;
+  }
+  // Warn before checking exclusions: a denied alert must not conceal a typo.
+  if (alert.audience !== undefined && alert.audience !== 'human_urgent') {
+    logger.warn('Unknown alert audience; using legacy notification policy', {
+      service: 'notifier', audience: alert.audience,
+    });
+  }
 
   // Suppression is a notification decision, not a recording one. Everything
   // upstream -- addToHistory, activeAlerts, the dashboard, the `Alert fired:`
