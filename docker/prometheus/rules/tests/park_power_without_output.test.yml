@@ -1,0 +1,157 @@
+# DMI-282: ParkPowerWithoutOutput -- a machine on full power producing almost
+# nothing, for two hours.
+#
+# The positive case is `.74` on 2026-12-07..15: ~8.5 TH/s against a 100.5 TH/s
+# nameplate at ~2.9 kW. The negatives are the shapes the backtest found just
+# under the dwell (a 56-minute ramp), plus the exclusions the rule promises.
+#
+# Mutations each case catches:
+#   * drop `for: 2h`           -> "ramp" fires at 55m
+#   * drop the stand join      -> "stand" fires
+#   * drop the power term      -> "idle" fires
+#   * invert the stand join to `and on(...) miner_role{role="production"}`
+#                              -> "no role series" stops firing
+#
+# Run from the rules directory:
+#   promtool test rules tests/park_power_without_output.test.yml
+rule_files:
+  - ../park_alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Positive: the .74 shape. Pending until 2h, firing after.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.74",name="stuck",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '8.5x150'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.74",name="stuck",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '100.5x150'
+      - series: 'miner_power_watts{ip="192.0.2.74",name="stuck",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '2900x150'
+      - series: 'miner_role{ip="192.0.2.74",name="stuck",role="production"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.74
+              name: stuck
+              severity: warning
+              component: farm
+              audience: human_urgent
+            exp_annotations:
+              summary: "Miner stuck at 8.5 TH/s on full power for 2h+"
+              description: "Drawing over 1kW at under 30% of its nameplate. Typically a machine stuck after a restart (check miner_upfreq_complete_raw = 0); a reboot on site is the usual fix."
+
+  # Positive control for the join direction: no miner_role series at all must
+  # still alert -- one notification too many, never a silent exclusion.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.75",name="norole",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '8.5x150'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.75",name="norole",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '100.5x150'
+      - series: 'miner_power_watts{ip="192.0.2.75",name="norole",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '2900x150'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.75
+              name: norole
+              severity: warning
+              component: farm
+              audience: human_urgent
+            exp_annotations:
+              summary: "Miner norole at 8.5 TH/s on full power for 2h+"
+              description: "Drawing over 1kW at under 30% of its nameplate. Typically a machine stuck after a restart (check miner_upfreq_complete_raw = 0); a reboot on site is the usual fix."
+
+  # Negative, "ramp": the backtest's longest non-.74 run was a 56-minute
+  # recovery ramp (.98, 2026-11-30). It must not fire, neither during the
+  # trough nor after it.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.98",name="ramp",model="M50",algorithm="sha256"}'
+        values: '10x56 105x100'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.98",name="ramp",model="M50",algorithm="sha256"}'
+        values: '120x156'
+      - series: 'miner_power_watts{ip="192.0.2.98",name="ramp",model="M50",algorithm="sha256"}'
+        values: '3000x156'
+      - series: 'miner_role{ip="192.0.2.98",name="ramp",role="production"}'
+        values: '1x156'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+
+  # Negative, "stand": the .74 shape on a parked machine.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.117",name="parked",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '8.5x150'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.117",name="parked",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '100.5x150'
+      - series: 'miner_power_watts{ip="192.0.2.117",name="parked",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '2900x150'
+      - series: 'miner_role{ip="192.0.2.117",name="parked",role="stand"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+
+  # Negative, "idle": no output at idle power is ParkMinerDark's, not this rule's.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.58",name="idle",model="M60",algorithm="sha256"}'
+        values: '0x150'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.58",name="idle",model="M60",algorithm="sha256"}'
+        values: '170x150'
+      - series: 'miner_power_watts{ip="192.0.2.58",name="idle",model="M60",algorithm="sha256"}'
+        values: '150x150'
+      - series: 'miner_role{ip="192.0.2.58",name="idle",role="production"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+
+  # Negative, "no nameplate": source=none publishes no expected series, and
+  # the rule must not invent one.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.99",name="unrated",model="WhatsMiner_(Stock)",algorithm="sha256"}'
+        values: '8.5x150'
+      - series: 'miner_power_watts{ip="192.0.2.99",name="unrated",model="WhatsMiner_(Stock)",algorithm="sha256"}'
+        values: '2900x150'
+      - series: 'miner_role{ip="192.0.2.99",name="unrated",role="production"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []
+
+  # Negative, healthy.
+  - interval: 1m
+    input_series:
+      - series: 'miner_hashrate_ths{ip="192.0.2.40",name="healthy",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '104x150'
+      - series: 'miner_expected_hashrate_ths{ip="192.0.2.40",name="healthy",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '100.5x150'
+      - series: 'miner_power_watts{ip="192.0.2.40",name="healthy",model="M30S++_VH90_(Stock)",algorithm="sha256"}'
+        values: '3400x150'
+      - series: 'miner_role{ip="192.0.2.40",name="healthy",role="production"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: ParkPowerWithoutOutput
+        exp_alerts: []

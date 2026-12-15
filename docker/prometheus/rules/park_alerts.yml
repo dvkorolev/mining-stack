@@ -55,6 +55,59 @@ groups:
           summary: "Miner {{ $labels.name }} at or below {{ $value | printf \"%.0f\" }}W for the whole last 15m"
           description: "Every reading in the last 15m was under 500W; a machine that keeps mining sits at 2.9-3.6kW. Reboot ramps (1-2min) do not fire this."
 
+      # Power without output (DMI-282). The fourth way to stand still, and the
+      # one nobody saw. On 2026-12-07 at ~09:25 UTC the whole farm dropped at
+      # once. Every machine recovered within the hour except `.74`. It came back
+      # at ~10-15 TH/s against a 100.5 TH/s nameplate while drawing ~2.9 kW, and
+      # stayed there for 8 days. ParkMinerDark could not see it (power never
+      # went below 500 W). Every rule that did fire on it is `component: miner`,
+      # which this site suppresses (DMI-79). A machine burning full power for a
+      # tenth of its output is a farm cost, not a run-to-failure machine to
+      # watch, so this rule is farm-level.
+      #
+      # Fitted by backtest over the whole TSDB (2026-09-13 .. 2026-12-16,
+      # 94 days, 2-minute steps, 20 SHA-256 machines, stand excluded):
+      #   * power > 1 kW and hashrate < 0.3 x nameplate holds in exactly ONE
+      #     run of an hour or more, and it is `.74`'s (203 h). The longest run
+      #     on any other machine is 56 min (`.98`, 2026-11-30), then 50 min
+      #     (`.122`, 2026-09-22). These are ramps after farm-wide events and
+      #     `.126`'s self-restart troughs (DMI-244).
+      #   * `for: 2h` instead of 1h because 1h left four minutes of margin over
+      #     that 56-minute ramp. Two hours late is cheap against eight days
+      #     unseen.
+      #   * 0.5 and 0.7 add `.122` at 1h; at 2h every threshold gives `.74` only.
+      #     0.3 is the conservative choice: the state is "not producing", not
+      #     "below spec". The per-machine hashrate rules cover degradation.
+      # `upfreq_complete_raw == 0` matched the same single run, but it is
+      # deliberately NOT a term here. It is absent on `.78`, `.58` and `.117`, and
+      # its 0 is also the normal boot window (DMI-224). The description names it
+      # as the thing to look at.
+      #
+      # A machine with no published nameplate (`source=none`, DMI-81) has no
+      # right-hand side, so the comparison drops it. That is deliberate: no
+      # invented threshold. Scrypt is ParkScryptIdle's, since the DG1+'s power is
+      # a constant.
+      #
+      # `audience: human_urgent` is the first use of the DMI-274 label. The
+      # backend treats it exactly like a missing label (legacy policy,
+      # exclusions included); it is written down so a later audience rollout
+      # does not have to rediscover which rules are meant for a phone.
+      - alert: ParkPowerWithoutOutput
+        expr: |
+          (
+            (miner_hashrate_ths{algorithm="sha256"}
+               < on(ip,name) (0.3 * max by (ip,name) (miner_expected_hashrate_ths)))
+            and on(ip,name) (miner_power_watts{algorithm="sha256"} > 1000)
+          ) unless on(ip,name) miner_role{role="stand"}
+        for: 2h
+        labels:
+          severity: warning
+          component: farm
+          audience: human_urgent
+        annotations:
+          summary: "Miner {{ $labels.name }} at {{ $value | printf \"%.1f\" }} TH/s on full power for 2h+"
+          description: "Drawing over 1kW at under 30% of its nameplate. Typically a machine stuck after a restart (check miner_upfreq_complete_raw = 0); a reboot on site is the usual fix."
+
       # The DG1+ publishes a constant 3400 W -- `stddev_over_time[6h]` = 0 --
       # so the power-based rules above cannot see it stop. Its hashrate is a
       # real reading and it is the fleet's only scrypt series; 15m of zeros is
