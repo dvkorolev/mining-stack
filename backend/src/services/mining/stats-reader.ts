@@ -15,7 +15,7 @@
  */
 
 import { config } from '../../config/config';
-import { getMiners, updateMinerStatus } from '../../config/miners.config';
+import { getMiners, updateMinerStatus, MinerConfig } from '../../config/miners.config';
 import { logger } from '../../utils/logger';
 import { getDatabase, StatsRecord } from '../database.service';
 import * as prometheusService from '../prometheus.service';
@@ -160,30 +160,28 @@ const calculateRejectionRate = (minerId: string, currentAccepted: number, curren
  * Get real miner stats from Prometheus
  * Uses actual data from pyasic metrics
  */
-const getRealMinerStats = async (
-  miner: any,
-  metrics: {
-    hashrates: Map<string, number>;
-    temperatures: Map<string, number>;
-    power: Map<string, number>;
-    status: Map<string, boolean>;
-    uptime: Map<string, number>;
-    fanSpeeds: Map<string, number[]>;
-    algorithms: Map<string, 'sha256' | 'scrypt'>;
-  }
-): Promise<MinerStats> => {
+const getRealMinerStats = (
+  miner: MinerConfig,
+  metrics: Awaited<ReturnType<typeof prometheusService.getAllMinerMetrics>>,
+  observedAt: number
+): MinerStats | undefined => {
   const minerId = miner.name || miner.ip;
   const ip = miner.ip;
-
-  // Get real metrics from Prometheus
-  const isOnline = metrics.status.get(ip) ?? false;
-  const currentHashrate = metrics.hashrates.get(ip) ?? 0;
-  const temperature = metrics.temperatures.get(ip) ?? 0;
-  const powerUsage = metrics.power.get(ip) ?? 0;
-  const uptime = metrics.uptime.get(ip) ?? 0;
-  const fans = metrics.fanSpeeds.get(ip) ?? [];
-  const avgFanSpeed = fans.length > 0 ? fans.reduce((a, b) => a + b, 0) / fans.length : 0;
-  const algorithm = metrics.algorithms.get(ip) ?? 'sha256';
+  const isOnline = metrics.status.get(ip);
+  const currentHashrate = metrics.hashrates.get(ip);
+  const temperature = metrics.temperatures.get(ip);
+  const powerUsage = metrics.power.get(ip);
+  const uptime = metrics.uptime.get(ip);
+  const algorithm = metrics.algorithms.get(ip);
+  // These gauges are emitted together on a successful collection. Validate
+  // before changing lastSeen, miner status, or the share history.
+  if (metrics.failedScrapes.has(ip) || isOnline === undefined || currentHashrate === undefined ||
+      temperature === undefined || powerUsage === undefined || uptime === undefined || !algorithm) {
+    return undefined;
+  }
+  // Some devices do not expose fans.
+  const fans = metrics.fanSpeeds.get(ip);
+  const avgFanSpeed = fans?.length ? fans.reduce((a, b) => a + b, 0) / fans.length : undefined;
 
   // Determine status
   let status: 'online' | 'offline' | 'error' = isOnline ? 'online' : 'offline';
@@ -247,7 +245,7 @@ const getRealMinerStats = async (
     algorithm,
     status,
     statusMessage,
-    lastSeen: new Date(),
+    lastSeen: new Date(observedAt),
     currentHashrate,
     averageHashrate: currentHashrate * 0.98, // Slightly lower average
     shares: {
@@ -267,19 +265,45 @@ const getRealMinerStats = async (
   };
 };
 
-/**
- * Get real mining stats from Prometheus
- * Uses actual data from pyasic metrics
- */
+function previousReading(reason: 'error' | 'empty' | 'incomplete'): MiningStats {
+  const previous = getLiveStats();
+  const lastSuccessAt = previous.freshness?.lastSuccessAt ?? null;
+  return {
+    ...previous,
+    freshness: {
+      ...previous.freshness,
+      status: lastSuccessAt === null ? 'unavailable' : 'stale',
+      reason,
+      lastSuccessAt,
+    },
+  };
+}
+
 export const getRealMiningStats = async (): Promise<MiningStats> => {
   try {
-    // Fetch real metrics from Prometheus
     const metrics = await prometheusService.getAllMinerMetrics();
     const miners = getMiners();
+    const observedAt = Date.now();
+    const readings = miners.map(m => getRealMinerStats(m, metrics, observedAt));
+    const minerStats = readings.filter((m): m is MinerStats => m !== undefined);
+    if (!minerStats.length) {
+      const empty = !metrics.hashrates.size && !metrics.status.size && !metrics.failedScrapes.size;
+      return previousReading(empty ? 'empty' : 'incomplete');
+    }
 
-    // Get stats for each miner using real data
-    const minerStatsPromises = miners.map(miner => getRealMinerStats(miner, metrics));
-    const minerStats = await Promise.all(minerStatsPromises);
+    // Only fresh devices contribute to totals or new history. Keep older
+    // readings visible, marked, and only for the same inventory identity.
+    const missingMiners = miners.length - minerStats.length;
+    const visibleMiners: MinerStats[] = [];
+    const previous = new Map(getLiveStats().miners.map(m => [m.ip, m]));
+    miners.forEach((miner, index) => {
+      const current = readings[index];
+      const old = previous.get(miner.ip);
+      if (current) visibleMiners.push(current);
+      else if (old && old.owner === miner.owner && old.minerId === (miner.name || miner.ip)) {
+        visibleMiners.push({ ...old, stale: true, statusMessage: 'STALE' });
+      }
+    });
 
     // Calculate total hashrates by algorithm
     const totalHashrate = minerStats.reduce((sum, miner) => sum + miner.currentHashrate, 0);
@@ -299,17 +323,17 @@ export const getRealMiningStats = async (): Promise<MiningStats> => {
     // Filter out corrupted values (> 5000 TH/s) from existing history
     const MAX_REALISTIC_HASHRATE = 5000;
     const cleanHistory = getLiveStats().statsHistory.filter(h =>
-      h.hashrate > 0 && h.hashrate <= MAX_REALISTIC_HASHRATE
+      h.hashrate >= 0 && h.hashrate <= MAX_REALISTIC_HASHRATE
     ).map(h => ({
       timestamp: h.timestamp,
       hashrate: h.hashrate,
       hashrateSha256: h.hashrateSha256 || 0,
       hashrateScrypt: h.hashrateScrypt || 0
     }));
-    const statsHistory = [
+    const statsHistory = missingMiners ? getLiveStats().statsHistory : [
       ...cleanHistory,
       {
-        timestamp: Date.now(),
+        timestamp: observedAt,
         hashrate: totalHashrate,
         hashrateSha256: totalHashrateSha256,
         hashrateScrypt: totalHashrateScrypt
@@ -366,8 +390,11 @@ export const getRealMiningStats = async (): Promise<MiningStats> => {
       activeMinersScrypt,
       totalMiners: miners.length,
       totalMined: getLiveStats().totalMined + btcMined,
-      miners: minerStats,
-      timestamp: Date.now(),
+      miners: visibleMiners,
+      timestamp: observedAt,
+      freshness: missingMiners
+        ? { status: 'partial', reason: 'incomplete', lastSuccessAt: observedAt, missingMiners }
+        : { status: 'fresh', lastSuccessAt: observedAt },
       statsHistory,
       aggregates
     };
@@ -390,19 +417,21 @@ export const getRealMiningStats = async (): Promise<MiningStats> => {
         // fleet-wide. A stored zero was a fabricated measurement (DMI-88).
         rejectionRate: fleetRejectionRate,
       };
-      db.insertStats(dbRecord);
+      if (!missingMiners) db.insertStats(dbRecord);
 
       // Save per-miner stats history (for Worker Details graphs).
       // Rows identical to the miner's previous one are skipped — see
       // lastHistoryRow / DMI-88. The heartbeat keeps a steady machine from
       // leaving a gap in the graphs.
-      forgetRetiredHistoryRows(new Set(minerStats.map((m) => m.ip)));
+      forgetRetiredHistoryRows(new Set(miners.map(m => m.ip)));
 
       for (const miner of minerStats) {
+        // The existing history schema requires a measured fan speed.
+        if (miner.hardware.fanSpeed === undefined) continue;
         const row = {
           hashrate: miner.currentHashrate,
           temperature: miner.hardware?.temperature || 0,
-          fanSpeed: miner.hardware?.fanSpeed || 0,
+          fanSpeed: miner.hardware.fanSpeed,
           powerUsage: miner.hardware?.powerUsage || 0,
           rejectionRate: miner.shares?.rejectionRate || 0,
           uptime: miner.uptime || 0,
@@ -428,8 +457,9 @@ export const getRealMiningStats = async (): Promise<MiningStats> => {
 
     return stats;
   } catch (error) {
-    logger.error('Error fetching real mining stats:', error);
+    // Axios errors include circular request/socket references.
+    logger.error('Error fetching real mining stats', { reason: error instanceof Error ? error.message : String(error) });
     // Keep last-known-good stats instead of silently falling back to simulated data
-    return getLiveStats();
+    return previousReading('error');
   }
 };

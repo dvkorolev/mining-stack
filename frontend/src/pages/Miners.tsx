@@ -1,3 +1,4 @@
+import TelemetryNotice from '../components/TelemetryNotice';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -41,7 +42,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import ClearIcon from '@mui/icons-material/Clear';
 import { useSelector, useDispatch } from 'react-redux';
-import { selectMiners, setMinerRebooting } from '../features/mining/miningSlice';
+import { selectMiningStats, setMinerRebooting } from '../features/mining/miningSlice';
 import { fetchMiningStats, addMiner as addMinerAPI, updateMiner as updateMinerAPI, deleteMiner as deleteMinerAPI, rebootMiner as rebootMinerAPI, bulkRebootMiners, rebootAllMiners, getMinerPools, getPoolAccounts, PoolAccount } from '../services/api';
 import { useNotification } from '../context/NotificationContext';
 import { useAuth } from '../context/AuthContext';
@@ -92,7 +93,8 @@ interface Miner {
 
 const Miners: React.FC = () => {
   // Get miners from Redux store (updated in real-time via WebSocket)
-  const minersFromStore = useSelector(selectMiners);
+  const stats = useSelector(selectMiningStats);
+  const minersFromStore = stats?.miners ?? [];
   const miners = minersFromStore.map(m => ({
     ...m,
     lastSeen: new Date(m.lastSeen),
@@ -493,6 +495,7 @@ const Miners: React.FC = () => {
 
   return (
     <Box>
+      <TelemetryNotice stats={stats} />
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">
           Miners Management
@@ -947,7 +950,9 @@ const Miners: React.FC = () => {
       {/* Miner Details Modal */}
       <MinerDetailsModal
         open={detailsModalOpen}
-        miner={selectedMinerForDetails}
+        key={selectedMinerForDetails?.ip}
+        stats={stats}
+        miner={miners.find(m => m.ip === selectedMinerForDetails?.ip) ?? null}
         onClose={handleCloseDetails}
         onReboot={handleRebootMiner}
       />

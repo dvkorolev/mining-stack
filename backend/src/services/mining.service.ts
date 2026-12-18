@@ -44,6 +44,7 @@ export interface MinerStats {
   owner?: string; // Telegram Chat ID for access control
   algorithm?: 'sha256' | 'scrypt'; // Mining algorithm
   status: 'online' | 'offline' | 'error';
+  stale?: boolean;
   statusMessage?: string; // Human-readable status message
   lastSeen: Date;
   currentHashrate: number; // Always in TH/s for consistency
@@ -55,7 +56,7 @@ export interface MinerStats {
   };
   hardware: {
     temperature: number;
-    fanSpeed: number;
+    fanSpeed?: number;
     powerUsage: number;
   };
   uptime: number;
@@ -65,6 +66,13 @@ export interface MinerStats {
 }
 
 export interface MiningStats {
+  // Prometheus read time, distinct from API response time and device uptime.
+  freshness?: {
+    status: 'fresh' | 'partial' | 'stale' | 'unavailable';
+    reason?: 'waiting' | 'error' | 'empty' | 'incomplete';
+    lastSuccessAt: number | null;
+    missingMiners?: number;
+  };
   totalHashrate: number; // Total combined hashrate (SHA256 + SCRYPT in TH/s)
   totalHashrateSha256: number; // SHA256 hashrate in TH/s
   totalHashrateScrypt: number; // SCRYPT hashrate in TH/s (for display convert to GH/s)
@@ -131,29 +139,30 @@ const getMiningStats = (owner?: string): MiningStats => {
     };
   }
 
-  const activeMiners = ownerMiners.filter(m => m.status === 'online').length;
-  const activeMinersSha256 = ownerMiners.filter(m => m.status === 'online' && m.algorithm === 'sha256').length;
-  const activeMinersScrypt = ownerMiners.filter(m => m.status === 'online' && m.algorithm === 'scrypt').length;
+  const measured = ownerMiners.filter(m => !m.stale);
+  const activeMiners = measured.filter(m => m.status === 'online').length;
+  const activeMinersSha256 = measured.filter(m => m.status === 'online' && m.algorithm === 'sha256').length;
+  const activeMinersScrypt = measured.filter(m => m.status === 'online' && m.algorithm === 'scrypt').length;
 
-  const totalHashrate = ownerMiners
+  const totalHashrate = measured
     .filter(m => m.status === 'online')
     .reduce((sum, m) => sum + (m.currentHashrate || 0), 0);
-  const totalHashrateSha256 = ownerMiners
+  const totalHashrateSha256 = measured
     .filter(m => m.status === 'online' && m.algorithm === 'sha256')
     .reduce((sum, m) => sum + (m.currentHashrate || 0), 0);
-  const totalHashrateScrypt = ownerMiners
+  const totalHashrateScrypt = measured
     .filter(m => m.status === 'online' && m.algorithm === 'scrypt')
     .reduce((sum, m) => sum + (m.currentHashrate || 0), 0);
 
-  const avgTemperature = ownerMiners
+  const avgTemperature = measured
     .filter(m => m.hardware?.temperature)
     .reduce((sum, m) => sum + (m.hardware?.temperature || 0), 0) /
-    (ownerMiners.filter(m => m.hardware?.temperature).length || 1);
+    (measured.filter(m => m.hardware?.temperature).length || 1);
 
-  const avgPower = ownerMiners
+  const avgPower = measured
     .filter(m => m.hardware?.powerUsage)
     .reduce((sum, m) => sum + (m.hardware?.powerUsage || 0), 0) /
-    (ownerMiners.filter(m => m.hardware?.powerUsage).length || 1);
+    (measured.filter(m => m.hardware?.powerUsage).length || 1);
 
   return {
     ...getLiveStats(),
@@ -226,7 +235,7 @@ const updateMinerConfig = async (minerId: string, newConfig: any) => {
 };
 
 // Get detailed stats for a specific miner
-const getMinerStats = (minerId: string) => {
+const getMinerStats = (minerId: string): MinerStats | null => {
   const miner = getMinerById(minerId);
   if (!miner) {
     throw new Error(`Miner ${minerId} not found`);
@@ -235,8 +244,13 @@ const getMinerStats = (minerId: string) => {
   // If we have stats for this miner, return them
   const minerStats = getLiveStats().miners.find(m => m.minerId === minerId);
   if (minerStats) {
-    return minerStats;
+    return getLiveStats().freshness?.status === 'stale'
+      ? { ...minerStats, stale: true, statusMessage: 'STALE' }
+      : minerStats;
   }
+
+  // A known device without an observation has no numeric stats yet.
+  if (getLiveStats().freshness) return null;
 
   // Otherwise return basic info
   return {
@@ -252,7 +266,8 @@ const getMinerStats = (minerId: string) => {
     shares: { accepted: 0, rejected: 0 },
     hardware: { temperature: 0, fanSpeed: 0, powerUsage: 0 },
     uptime: 0,
-    errors: []
+    errors: [],
+    errorCount: 0,
   };
 };
 

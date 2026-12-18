@@ -58,6 +58,7 @@ export interface MinerStats {
   ip: string;
   algorithm?: 'sha256' | 'scrypt';
   status: 'online' | 'offline' | 'error';
+  stale?: boolean;
   statusMessage?: string;
   lastSeen: string;
   currentHashrate: number; // Always in TH/s
@@ -68,7 +69,7 @@ export interface MinerStats {
   };
   hardware: {
     temperature: number;
-    fanSpeed: number;
+    fanSpeed?: number;
     powerUsage: number;
   };
   uptime: number;
@@ -78,6 +79,13 @@ export interface MinerStats {
 }
 
 export interface MiningStatsResponse {
+  // Prometheus read time, distinct from API response time and device uptime.
+  freshness?: {
+    status: 'fresh' | 'partial' | 'stale' | 'unavailable';
+    reason?: 'waiting' | 'error' | 'empty' | 'incomplete';
+    lastSuccessAt: number | null;
+    missingMiners?: number;
+  };
   totalHashrate: number; // Combined total
   totalHashrateSha256: number; // SHA256 total in TH/s
   totalHashrateScrypt: number; // SCRYPT total in TH/s
@@ -155,6 +163,20 @@ export const getThresholds = async (minerIp?: string): Promise<ThresholdsRespons
 };
 
 // ==================== MINING STATS API ====================
+
+export interface MinerHistoryPoint {
+  timestamp: number;
+  hashrate: number;
+  temperature: number;
+}
+
+export async function fetchMinerHistory(ip: string, end: number, signal: AbortSignal) {
+  const { data } = await api.get<{ history: MinerHistoryPoint[] }>(
+    `/mining/miners/${encodeURIComponent(ip)}/history`,
+    { params: { start: end - 60 * 60 * 1000, end }, signal }
+  );
+  return data.history;
+}
 
 export const fetchMiningStats = async (): Promise<MiningStatsResponse> => {
   try {

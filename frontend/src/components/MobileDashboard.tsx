@@ -1,4 +1,5 @@
 import React from 'react';
+import TelemetryNotice from './TelemetryNotice';
 import { Grid, Typography, Box, Chip, Card, CardContent } from '@mui/material';
 import { MiningStatsResponse } from '../services/api';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -25,12 +26,13 @@ const MobileDashboard: React.FC<MobileDashboardProps> = ({
           Dashboard
         </Typography>
         <Chip 
-          label={isConnected ? 'Live' : 'Reconnecting'}
+          label={isConnected ? 'Connected' : 'Reconnecting'}
           color={isConnected ? 'success' : 'warning'}
           size="small"
         />
       </Box>
 
+      <TelemetryNotice stats={stats} />
       {/* Compact Stats Cards - 2 columns */}
       <Grid container spacing={2} mb={2}>
         {/* Hashrate Card */}
@@ -113,7 +115,7 @@ const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   </Typography>
                 </Box>
                 <Chip
-                  label={miner.status}
+                  label={miner.stale ? 'STALE' : miner.status}
                   color={miner.status === 'online' ? 'success' : 'error'}
                   size="small"
                 />

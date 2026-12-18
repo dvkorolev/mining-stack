@@ -1568,7 +1568,7 @@ const sendMinerDetails = async (chatId: number, minerName: string, isRefresh: bo
                         minerStats.status === 'error' ? '🔴' : '⚫';
 
     let message = `*${minerStats.name}* (${minerStats.model})\n\n`;
-    message += `${statusEmoji} Status: *${minerStats.status.toUpperCase()}*\n\n`;
+    message += `${statusEmoji} Status: *${minerStats.stale ? 'STALE' : minerStats.status.toUpperCase()}*\n\n`;
 
     // Hashrate Section
     message += `*Performance:*
@@ -1579,7 +1579,7 @@ const sendMinerDetails = async (chatId: number, minerName: string, isRefresh: bo
     // Hardware and Pool Stats
     message += `*Details:*
 `;
-    message += `🌡️ Temp: *${minerStats.hardware.temperature.toFixed(1)}°C* | 💨 Fans: *${minerStats.hardware.fanSpeed.toFixed(0)} RPM*\n`;
+    message += `🌡️ Temp: *${minerStats.hardware.temperature.toFixed(1)}°C* | 💨 Fans: *${minerStats.hardware.fanSpeed?.toFixed(0) ?? 'N/A'} RPM*\n`;
     message += `🔌 Power: *${minerStats.hardware.powerUsage.toFixed(0)}W* | 🕒 Uptime: *${formatUptime(minerStats.uptime)}*\n\n`;
     message += `*Pool Stats:*
 `;

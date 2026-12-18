@@ -32,107 +32,51 @@ interface PrometheusResponse {
  * Query Prometheus for a specific metric
  */
 async function queryPrometheus(query: string): Promise<PrometheusResult[]> {
-  try {
-    const response = await axios.get<PrometheusResponse>(`${PROMETHEUS_URL}/api/v1/query`, {
-      params: { query },
-      timeout: 5000,
-    });
-
-    if (response.data.status === 'success') {
-      return response.data.data.result;
-    }
-
-    logger.warn(`Prometheus query failed: ${response.data.status}`);
-    return [];
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      logger.error(`Prometheus query error: ${error.message}`);
-    } else {
-      logger.error('Prometheus query error:', error);
-    }
-    return [];
+  // An empty vector is a valid result (e.g. no SCRYPT miners). Errors must
+  // reach the reader before it updates any miner or writes any history.
+  const { data } = await axios.get<PrometheusResponse>(`${PROMETHEUS_URL}/api/v1/query`, {
+    params: { query },
+    timeout: 5000,
+  });
+  if (data.status !== 'success' || !Array.isArray(data.data?.result)) {
+    throw new Error(`Invalid Prometheus response for ${query}`);
   }
+  // Number(null) and Number('') are zero in JS; neither is a sample.
+  for (const { metric, value } of data.data.result) {
+    if (!metric?.ip || !Array.isArray(value) || typeof value[1] !== 'string' || !value[1].trim()) {
+      throw new Error(`Invalid Prometheus sample for ${query}`);
+    }
+  }
+  return data.data.result;
 }
 
-/**
- * Get all miner hashrates from Prometheus
- * Handles both SHA-256 (TH/s) and SCRYPT (MH/s) miners
- * Returns hashrates in TH/s for consistency (SCRYPT converted from MH/s)
- * Works with or without algorithm label for backward compatibility
- */
-export async function getMinerHashrates(): Promise<Map<string, number>> {
-  // Get SHA-256 hashrates (already in TH/s)
-  // Query without algorithm grouping first (it may not exist yet)
-  const sha256Results = await queryPrometheus('max by (ip) (miner_hashrate_ths)');
-  
-  // Get SCRYPT hashrates (in MH/s, need to convert to TH/s)
-  const scryptResults = await queryPrometheus('max by (ip) (miner_hashrate_mhs)');
-  
+async function getHashrateReadings() {
+  // Derive algorithm and rate from the same observations. An independent
+  // second query can disagree across a scrape or fail on its own.
+  const [sha, scrypt] = await Promise.all([
+    queryPrometheus('max by (ip) (miner_hashrate_ths)'),
+    queryPrometheus('max by (ip) (miner_hashrate_mhs)'),
+  ]);
   const hashrates = new Map<string, number>();
-
-  // Process SHA-256 miners
-  // Filter by algorithm label if present, otherwise assume all are SHA-256
-  for (const result of sha256Results) {
-    const ip = result.metric.ip;
-    const algorithm = result.metric.algorithm;
-    const hashrate = parseFloat(result.value[1]);
-    
-    // Only include if algorithm is sha256 or not specified (backward compatibility)
-    if (ip && !isNaN(hashrate) && (!algorithm || algorithm === 'sha256')) {
-      hashrates.set(ip, hashrate);
+  const algorithms = new Map<string, 'sha256' | 'scrypt'>();
+  for (const [algorithm, results] of [['sha256', sha], ['scrypt', scrypt]] as const) {
+    for (const { metric, value } of results) {
+      const rate = Number(value[1]);
+      if (!metric.ip || !Number.isFinite(rate) || rate < 0 ||
+          (metric.algorithm && metric.algorithm !== algorithm)) continue;
+      hashrates.set(metric.ip, algorithm === 'scrypt' ? rate / 1_000_000 : rate);
+      algorithms.set(metric.ip, algorithm);
     }
   }
-
-  // Process SCRYPT miners (convert MH/s to TH/s)
-  for (const result of scryptResults) {
-    const ip = result.metric.ip;
-    const algorithm = result.metric.algorithm;
-    const hashrateMhs = parseFloat(result.value[1]);
-    
-    // Only include if algorithm is scrypt or not specified (backward compatibility)
-    if (ip && !isNaN(hashrateMhs) && (!algorithm || algorithm === 'scrypt')) {
-      // Convert MH/s to TH/s for consistency (divide by 1,000,000)
-      hashrates.set(ip, hashrateMhs / 1000000);
-    }
-  }
-
-  return hashrates;
+  return { hashrates, algorithms };
 }
 
-/**
- * Get miner algorithms from Prometheus
- * Returns a map of IP -> algorithm ('sha256' or 'scrypt')
- * Works with or without algorithm label for backward compatibility
- */
-export async function getMinerAlgorithms(): Promise<Map<string, 'sha256' | 'scrypt'>> {
-  // Query both metrics to get algorithm labels
-  // Group by ip only (algorithm label may not exist yet)
-  const sha256Results = await queryPrometheus('max by (ip) (miner_hashrate_ths)');
-  const scryptResults = await queryPrometheus('max by (ip) (miner_hashrate_mhs)');
-  
-  const algorithms = new Map<string, 'sha256' | 'scrypt'>();
+export async function getMinerHashrates() {
+  return (await getHashrateReadings()).hashrates;
+}
 
-  // SHA-256 miners (from miner_hashrate_ths metric)
-  for (const result of sha256Results) {
-    const ip = result.metric.ip;
-    const algorithm = result.metric.algorithm;
-    if (ip) {
-      // Use algorithm label if present, otherwise default to sha256
-      algorithms.set(ip, (algorithm === 'scrypt' ? 'scrypt' : 'sha256') as 'sha256' | 'scrypt');
-    }
-  }
-
-  // SCRYPT miners (from miner_hashrate_mhs metric)
-  for (const result of scryptResults) {
-    const ip = result.metric.ip;
-    const algorithm = result.metric.algorithm;
-    if (ip) {
-      // Use algorithm label if present, otherwise default to scrypt
-      algorithms.set(ip, (algorithm === 'sha256' ? 'sha256' : 'scrypt') as 'sha256' | 'scrypt');
-    }
-  }
-
-  return algorithms;
+export async function getMinerAlgorithms() {
+  return (await getHashrateReadings()).algorithms;
 }
 
 /**
@@ -145,8 +89,8 @@ export async function getMinerTemperatures(): Promise<Map<string, number>> {
 
   for (const result of results) {
     const ip = result.metric.ip;
-    const temp = parseFloat(result.value[1]);
-    if (ip && !isNaN(temp)) {
+    const temp = Number(result.value[1]);
+    if (ip && Number.isFinite(temp)) {
       temperatures.set(ip, temp);
     }
   }
@@ -164,8 +108,8 @@ export async function getMinerPower(): Promise<Map<string, number>> {
 
   for (const result of results) {
     const ip = result.metric.ip;
-    const watts = parseFloat(result.value[1]);
-    if (ip && !isNaN(watts)) {
+    const watts = Number(result.value[1]);
+    if (ip && Number.isFinite(watts)) {
       power.set(ip, watts);
     }
   }
@@ -183,13 +127,13 @@ export async function getMinerStatus(): Promise<Map<string, boolean>> {
 
   for (const result of results) {
     const ip = result.metric.ip;
-    const state = parseFloat(result.value[1]);
+    const state = Number(result.value[1]);
     
     // state === 2 means mining (online)
     // state === 1 means idle (offline but reachable)
     // state === 0 means faulty (offline)
     const isOnline = state === 2;
-    status.set(ip, isOnline);
+    if (ip && [0, 1, 2].includes(state)) status.set(ip, isOnline);
   }
 
   return status;
@@ -204,8 +148,8 @@ export async function getMinerUptime(): Promise<Map<string, number>> {
 
   for (const result of results) {
     const ip = result.metric.ip;
-    const seconds = parseFloat(result.value[1]);
-    if (ip && !isNaN(seconds)) {
+    const seconds = Number(result.value[1]);
+    if (ip && Number.isFinite(seconds)) {
       uptime.set(ip, seconds);
     }
   }
@@ -222,9 +166,9 @@ export async function getMinerFanSpeeds(): Promise<Map<string, number[]>> {
 
   for (const result of results) {
     const ip = result.metric.ip;
-    const rpm = parseFloat(result.value[1]);
+    const rpm = Number(result.value[1]);
     
-    if (ip && !isNaN(rpm)) {
+    if (ip && Number.isFinite(rpm)) {
       if (!fanSpeeds.has(ip)) {
         fanSpeeds.set(ip, []);
       }
@@ -239,34 +183,20 @@ export async function getMinerFanSpeeds(): Promise<Map<string, number[]>> {
  * Get all real miner metrics from Prometheus
  */
 export async function getAllMinerMetrics() {
-  try {
-    logger.info('Fetching real miner metrics from Prometheus...');
-
-    const [hashrates, temperatures, power, status, uptime, fanSpeeds, algorithms] = await Promise.all([
-      getMinerHashrates(),
-      getMinerTemperatures(),
-      getMinerPower(),
-      getMinerStatus(),
-      getMinerUptime(),
-      getMinerFanSpeeds(),
-      getMinerAlgorithms(),
-    ]);
-
-    logger.info(`Retrieved metrics for ${hashrates.size} miners from Prometheus (SHA-256: ${Array.from(algorithms.values()).filter(a => a === 'sha256').length}, SCRYPT: ${Array.from(algorithms.values()).filter(a => a === 'scrypt').length})`);
-
-    return {
-      hashrates,
-      temperatures,
-      power,
-      status,
-      uptime,
-      fanSpeeds,
-      algorithms,
-    };
-  } catch (error) {
-    logger.error('Error fetching miner metrics from Prometheus:', error);
-    throw error;
-  }
+  const [rates, temperatures, power, status, uptime, fanSpeeds, scrapes] = await Promise.all([
+    getHashrateReadings(),
+    getMinerTemperatures(),
+    getMinerPower(),
+    getMinerStatus(),
+    getMinerUptime(),
+    getMinerFanSpeeds(),
+    queryPrometheus('miner_scrape_status'),
+  ]);
+  // After failed polls the scheduler can retain old gauges until its cull.
+  const failedScrapes = new Set(scrapes
+    .filter(({ value }) => !(Number(value[1]) > 0))
+    .map(({ metric }) => metric.ip));
+  return { ...rates, temperatures, power, status, uptime, fanSpeeds, failedScrapes };
 }
 
 /**

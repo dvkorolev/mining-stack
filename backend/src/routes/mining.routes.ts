@@ -81,8 +81,9 @@ router.get('/mining/thresholds', cacheMiddleware(30), async (req, res, next) => 
   }
 });
 
-// Get current mining stats (cached for 5 seconds, filtered by owner if not admin)
-router.get('/mining/stats', cacheMiddleware(5), async (req, res, next) => {
+// The snapshot is already in memory. HTTP caching would mask freshness
+// transitions and serve a different view from the WebSocket.
+router.get('/mining/stats', async (req, res, next) => {
   try {
     // Admin sees all miners, regular users see only their own
     const owner = req.user?.role === 'admin' ? undefined : req.user?.chatId;

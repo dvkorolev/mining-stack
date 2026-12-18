@@ -18,7 +18,7 @@ import {
   TableHead,
   TableRow,
   Paper,
-  Divider,
+  Alert,
   IconButton,
   Tooltip,
   Tabs,
@@ -27,6 +27,11 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import { Line } from 'react-chartjs-2';
+import { Chart, ChartOptions, LinearScale, LineElement, PointElement, Tooltip as ChartTooltip } from 'chart.js';
+import { fetchMinerHistory, MinerHistoryPoint, MiningStatsResponse } from '../services/api';
+import TelemetryNotice from './TelemetryNotice';
+
+Chart.register(LinearScale, LineElement, PointElement, ChartTooltip);
 
 interface MinerError {
   code: string;
@@ -66,6 +71,7 @@ interface Miner {
 interface MinerDetailsModalProps {
   open: boolean;
   miner: Miner | null;
+  stats: MiningStatsResponse | null;
   onClose: () => void;
   onReboot?: (minerId: string, minerName: string) => void;
 }
@@ -73,59 +79,31 @@ interface MinerDetailsModalProps {
 const MinerDetailsModal: React.FC<MinerDetailsModalProps> = ({
   open,
   miner,
+  stats,
   onClose,
   onReboot,
 }) => {
   const [tabValue, setTabValue] = useState(0);
-  const [historyData, setHistoryData] = useState<{
-    timestamps: string[];
-    hashrate: number[];
-    temperature: number[];
-    fanSpeed: number[];
-  }>({
-    timestamps: [],
-    hashrate: [],
-    temperature: [],
-    fanSpeed: [],
-  });
-
-  // Simulate historical data (in production, fetch from API)
+  const [history, setHistory] = useState<MinerHistoryPoint[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  const ip = miner?.ip;
+  const snapshot = stats?.timestamp;
   useEffect(() => {
-    if (miner && open) {
-      // Generate mock historical data for the last hour
-      const now = Date.now();
-      const timestamps: string[] = [];
-      const hashrate: number[] = [];
-      const temperature: number[] = [];
-      const fanSpeed: number[] = [];
-
-      for (let i = 60; i >= 0; i -= 5) {
-        const time = new Date(now - i * 60 * 1000);
-        timestamps.push(time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        
-        // Add some variance to make it realistic (proportional to base value)
-        const baseHashrate = miner.currentHashrate || 100;
-        const baseTemp = miner.hardware?.temperature || 70;
-        const baseFan = miner.hardware?.fanSpeed || 6000;
-        
-        // Use percentage-based variance for better scaling
-        const hashrateVariance = baseHashrate * (Math.random() - 0.5) * 0.02; // ±1%
-        const tempVariance = (Math.random() - 0.5) * 3;
-        const fanVariance = (Math.random() - 0.5) * 200;
-        
-        // Ensure values are valid numbers and non-negative
-        const hashrateValue = Math.max(0, baseHashrate + hashrateVariance);
-        const tempValue = Math.max(0, baseTemp + tempVariance);
-        const fanValue = Math.max(0, baseFan + fanVariance);
-        
-        hashrate.push(isNaN(hashrateValue) ? 0 : hashrateValue);
-        temperature.push(isNaN(tempValue) ? 0 : tempValue);
-        fanSpeed.push(isNaN(fanValue) ? 0 : fanValue);
-      }
-
-      setHistoryData({ timestamps, hashrate, temperature, fanSpeed });
-    }
-  }, [miner, open]);
+    if (!open || tabValue !== 1 || !ip) return;
+    const controller = new AbortController();
+    setHistoryError(false);
+    fetchMinerHistory(ip, Date.now(), controller.signal)
+      .then(rows => {
+        if (!controller.signal.aborted) setHistory(rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setHistory([]);
+          setHistoryError(true);
+        }
+      });
+    return () => controller.abort();
+  }, [ip, open, tabValue, snapshot]);
 
   if (!miner) return null;
 
@@ -163,55 +141,36 @@ const MinerDetailsModal: React.FC<MinerDetailsModalProps> = ({
     return `${days}d ${hours}h ${minutes}m`;
   };
 
-  // Chart configurations
-  const hashrateChartData = {
-    labels: historyData.timestamps,
-    datasets: [
-      {
-        label: 'Hashrate (TH/s)',
-        data: historyData.hashrate,
-        borderColor: 'rgb(75, 192, 192)',
-        backgroundColor: 'rgba(75, 192, 192, 0.1)',
-        fill: true,
-        tension: 0.4,
-      },
-    ],
-  };
-
-  const temperatureChartData = {
-    labels: historyData.timestamps,
-    datasets: [
-      {
-        label: 'Temperature (°C)',
-        data: historyData.temperature,
-        borderColor: 'rgb(255, 99, 132)',
-        backgroundColor: 'rgba(255, 99, 132, 0.1)',
-        fill: true,
-        tension: 0.4,
-      },
-    ],
-  };
-
-  const chartOptions = {
+  // History is deduplicated and can have gaps. Plot actual observation
+  // times without interpolating readings across outages.
+  const chartData = (key: 'hashrate' | 'temperature', label: string, color: string) => ({
+    datasets: [{
+      label,
+      data: history.map(row => ({ x: row.timestamp, y: row[key] })),
+      backgroundColor: color,
+      showLine: false,
+    }],
+  });
+  const hashrateChartData = chartData('hashrate', 'Hashrate (TH/s)', 'rgb(75, 192, 192)');
+  const temperatureChartData = chartData('temperature', 'Temperature (°C)', 'rgb(255, 99, 132)');
+  const chartOptions: ChartOptions<'line'> = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: {
-        display: false,
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          title: items => {
+            const time = items[0]?.parsed.x;
+            return time == null ? '' : new Date(time).toLocaleTimeString();
+          },
+        },
       },
     },
     scales: {
       x: {
-        display: true,
-        grid: {
-          display: false,
-        },
-      },
-      y: {
-        display: true,
-        grid: {
-          color: 'rgba(0, 0, 0, 0.05)',
-        },
+        type: 'linear' as const,
+        ticks: { callback: (v: string | number) => new Date(Number(v)).toLocaleTimeString() },
       },
     },
   };
@@ -270,6 +229,8 @@ const MinerDetailsModal: React.FC<MinerDetailsModalProps> = ({
       </Box>
 
       <DialogContent dividers>
+        <TelemetryNotice stats={stats} />
+        {tabValue === 1 && historyError && <Alert severity="warning">History could not be loaded.</Alert>}
         {/* Tab Panel 0: Overview */}
         {tabValue === 0 && (
         <Grid container spacing={3}>
@@ -413,7 +374,7 @@ const MinerDetailsModal: React.FC<MinerDetailsModalProps> = ({
                 Hashrate (Last Hour)
               </Typography>
               <Box sx={{ height: 300 }}>
-                {historyData.hashrate.length > 0 ? (
+                {history.length > 0 ? (
                   <Line data={hashrateChartData} options={chartOptions} />
                 ) : (
                   <Box display="flex" alignItems="center" justifyContent="center" height="100%">
@@ -429,7 +390,7 @@ const MinerDetailsModal: React.FC<MinerDetailsModalProps> = ({
                 Temperature (Last Hour)
               </Typography>
               <Box sx={{ height: 300 }}>
-                {historyData.temperature.length > 0 ? (
+                {history.length > 0 ? (
                   <Line data={temperatureChartData} options={chartOptions} />
                 ) : (
                   <Box display="flex" alignItems="center" justifyContent="center" height="100%">

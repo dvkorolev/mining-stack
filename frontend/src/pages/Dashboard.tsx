@@ -1,3 +1,4 @@
+import TelemetryNotice from '../components/TelemetryNotice';
 import React, { useEffect, useState } from 'react';
 import { Grid, Typography, Paper, Box, Alert, Chip, ToggleButton, ToggleButtonGroup, Card, CardContent } from '@mui/material';
 import { Line } from 'react-chartjs-2';
@@ -38,7 +39,9 @@ ChartJS.register(
 
 const Dashboard: React.FC = () => {
   // Get data from Redux store
-  const stats = useSelector(selectMiningStats);
+  const liveStats = useSelector(selectMiningStats);
+  const [initialStats, setInitialStats] = useState<MiningStatsResponse | null>(null);
+  const stats = liveStats ?? initialStats;
   const isConnected = useSelector(selectIsConnected);
   const error = useSelector(selectError);
   const isMobile = useIsMobile();
@@ -53,7 +56,7 @@ const Dashboard: React.FC = () => {
       try {
         setLoading(true);
         const data = await fetchMiningStats();
-        setPreviousStats(data);
+        setInitialStats(data);
       } catch (error) {
         console.error('Error fetching initial mining stats:', error);
       } finally {
@@ -313,6 +316,10 @@ const Dashboard: React.FC = () => {
     );
   }
 
+  if (stats?.freshness?.status === 'unavailable') {
+    return <TelemetryNotice stats={stats} />;
+  }
+
   // Mobile view
   if (isMobile && stats) {
     return (
@@ -339,6 +346,7 @@ const Dashboard: React.FC = () => {
         />
       </Box>
 
+      <TelemetryNotice stats={stats} />
       {error && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {error}

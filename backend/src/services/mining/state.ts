@@ -15,10 +15,14 @@
  * @module services/mining/state
  */
 
+import { config } from '../../config/config';
 import type { MiningStats } from '../mining.service';
 
 // In-memory storage for mining stats (the live snapshot)
 let miningStats: MiningStats = {
+  freshness: !config.mining.simulationMode && config.mining.metricsSource === 'prometheus'
+    ? { status: 'unavailable', reason: 'waiting', lastSuccessAt: null }
+    : undefined,
   totalHashrate: 0,
   totalHashrateSha256: 0,
   totalHashrateScrypt: 0,

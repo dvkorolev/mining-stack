@@ -1,3 +1,4 @@
+import TelemetryNotice from '../components/TelemetryNotice';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
@@ -230,8 +231,13 @@ const Analytics: React.FC = () => {
     );
   }
 
+  if (stats?.freshness?.status === 'unavailable') {
+    return <TelemetryNotice stats={stats} />;
+  }
+
   return (
     <Box>
+      <TelemetryNotice stats={stats} />
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">Analytics</Typography>
       </Box>
@@ -454,7 +460,7 @@ const Analytics: React.FC = () => {
                               color: 'white',
                             }}
                           >
-                            {miner.status.toUpperCase()}
+                            {miner.stale ? 'STALE' : miner.status.toUpperCase()}
                           </Box>
                         </TableCell>
                         <TableCell align="right">{formatHashrate(miner.currentHashrate, miner.algorithm)}</TableCell>
