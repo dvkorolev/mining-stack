@@ -35,6 +35,7 @@ tests:
               algorithm: scrypt
               severity: warning
               component: farm
+              audience: human_urgent
             exp_annotations:
               summary: "Scrypt miner dg1 at 0 MH/s for the whole last 15m"
               description: "Every reading in the last 15m was 0. The DG1+ reports a constant power figure, so hashrate is the signal that can see it standing still."
@@ -78,6 +79,7 @@ tests:
               psu_model: P222B
               severity: warning
               component: farm
+              audience: digest
             exp_annotations:
               summary: "Miner p1 PSU input 180.0V"
               description: "Below 190V (fleet norm 219-226V) -- mains sag visible in the open, no window wait."
@@ -114,6 +116,7 @@ tests:
           - exp_labels:
               severity: critical
               component: farm
+              audience: human_urgent
             exp_annotations:
               summary: "3 miners under 190V PSU input"
               description: "Cluster sag on the mains side; single-machine dips stay ParkVinLow's business."

@@ -45,6 +45,7 @@ tests:
               severity: critical
               component: farm
               class: uplink
+              audience: human_urgent
             exp_annotations:
               summary: "3 miners have no live pool left"
               description: "Channel, not power: the miners cannot resolve or reach their pools, and ~300s of that makes btminer assert and drop the whole park. Mains voltage stays normal (10-11: 214-227 V, no code 251)."
@@ -126,6 +127,7 @@ tests:
               severity: critical
               component: farm
               class: uplink
+              audience: human_urgent
             exp_annotations:
               summary: "3 miners have no live pool left"
               description: "Channel, not power: the miners cannot resolve or reach their pools, and ~300s of that makes btminer assert and drop the whole park. Mains voltage stays normal (10-11: 214-227 V, no code 251)."
@@ -233,6 +235,7 @@ tests:
               severity: info
               component: farm
               class: electric
+              audience: digest
             exp_annotations:
               summary: "3 miners dark for 15m, but their pools are alive"
               description: "Not the channel -- the path to the pools is working. Points at the mains, a manual walk-through or a mass reboot."

@@ -31,6 +31,7 @@ groups:
         labels:
           severity: critical
           component: logging
+          audience: human_urgent
         annotations:
           summary: "Loki is not scrapeable"
           description: "Nothing is being recorded durably — logs from now on are unrecoverable."
@@ -41,6 +42,7 @@ groups:
         labels:
           severity: critical
           component: logging
+          audience: human_urgent
         annotations:
           summary: "Promtail is not scrapeable"
           description: "Container logs and the Keenetic syslog have stopped reaching Loki."
@@ -53,6 +55,7 @@ groups:
         labels:
           severity: critical
           component: logging
+          audience: human_urgent
         annotations:
           summary: "Loki has ingested no log lines for 15 minutes"
           description: "Normal is ~6000 lines/hour without pause — this is never a quiet period."
@@ -71,6 +74,7 @@ groups:
         labels:
           severity: warning
           component: logging
+          audience: digest
         annotations:
           summary: "Promtail is reading nothing from its Docker targets"
           description: "A container that loses its logging=promtail label is dropped silently."
@@ -81,6 +85,7 @@ groups:
         labels:
           severity: warning
           component: logging
+          audience: digest
         annotations:
           summary: "Loki is rejecting promtail's pushes ({{ $labels.status_code }})"
           description: "Retries cover a short burst; sustained rejection is data loss."
@@ -95,6 +100,7 @@ groups:
         labels:
           severity: warning
           component: logging
+          audience: digest
         annotations:
           summary: "Promtail dropping {{ $value | printf \"%.1f\" }} entries/s ({{ $labels.reason }})"
           description: "Dropped entries are gone for good — there is no replay."
@@ -106,6 +112,7 @@ groups:
         labels:
           severity: warning
           component: logging
+          audience: digest
         annotations:
           summary: "Promtail rejected its configuration on reload"
           description: "It kept the previous config — the deploy looked fine, the change is not live."

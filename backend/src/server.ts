@@ -18,6 +18,11 @@ import { authenticate, optionalAuth } from './middleware/auth.middleware';
 import { config, DEV_ACCESS_SECRET, DEV_REFRESH_SECRET } from './config/config';
 import { logger } from './utils/logger';
 import { initAlertDatabase } from './services/alert.service';
+import {
+  startAlertDigestScheduler,
+  stopAlertDigestScheduler,
+  getDigestMetrics,
+} from './services/alert-digest.service';
 
 // Initialize express app
 const app = express();
@@ -215,6 +220,21 @@ app.get('/metrics', (req, res) => {
     `# HELP alert_notify_channel_info The configured notification channel`,
     `# TYPE alert_notify_channel_info gauge`,
     `alert_notify_channel_info{channel="${getNotifyChannel()}"} 1`,
+    ``,
+    ...(() => {
+      const digest = getDigestMetrics();
+      return [
+        `# HELP alert_digest_enabled Whether the periodic alert digest scheduler is enabled`,
+        `# TYPE alert_digest_enabled gauge`,
+        `alert_digest_enabled ${digest.enabled ? 1 : 0}`,
+        ``,
+        `# HELP alert_digest_runs_total Alert digest runs by outcome`,
+        `# TYPE alert_digest_runs_total counter`,
+        `alert_digest_runs_total{outcome="sent"} ${digest.runs.sent}`,
+        `alert_digest_runs_total{outcome="empty"} ${digest.runs.empty}`,
+        `alert_digest_runs_total{outcome="not_delivered"} ${digest.runs.not_delivered}`,
+      ];
+    })(),
   ].join('\n');
 
   res.set('Content-Type', 'text/plain');
@@ -269,6 +289,7 @@ server.listen(PORT, async () => {
   try {
     initAlertDatabase();
     logger.info('Alert database initialized');
+    startAlertDigestScheduler();
   } catch (error) {
     logger.error('Failed to initialize alert database:', error);
   }
@@ -311,6 +332,9 @@ const gracefulShutdown = async (signal: string) => {
     logger.info('HTTP server closed');
     
     try {
+      // Stop alert digest scheduler
+      stopAlertDigestScheduler();
+
       // Stop mining service
       const { stopMining } = require('./services/mining.service');
       await stopMining();

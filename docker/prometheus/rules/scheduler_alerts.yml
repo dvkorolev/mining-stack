@@ -20,6 +20,7 @@ groups:
         labels:
           severity: critical
           component: scheduler
+          audience: human_urgent
         annotations:
           summary: "Scheduler is polling the YAML fallback miner list"
           description: "Backend API unreachable, nothing cached. Likely the example miners at 192.168.1.100-103, not the fleet."
@@ -32,6 +33,7 @@ groups:
         labels:
           severity: warning
           component: scheduler
+          audience: digest
         annotations:
           summary: "Scheduler cannot reach the backend miner API"
           description: "Serving the last known good list for 15m. Collection continues; inventory changes are not picked up."
@@ -43,6 +45,7 @@ groups:
         labels:
           severity: critical
           component: scheduler
+          audience: human_urgent
         annotations:
           summary: "Scheduler has no miners configured"
           description: "The active configuration is empty — nothing is being polled."
@@ -56,6 +59,7 @@ groups:
         labels:
           severity: warning
           component: scheduler
+          audience: digest
         annotations:
           summary: "Configured miner count dropped to {{ $value }}"
           description: "Under 80% of the 24h maximum. Either the fleet shrank in the DB, or the collector is on the wrong config."
@@ -73,6 +77,7 @@ groups:
         labels:
           severity: critical
           component: scheduler
+          audience: human_urgent
         annotations:
           summary: "python-scheduler is down"
           description: "Prometheus cannot scrape the scheduler. Nothing is being collected while this is true."
@@ -91,6 +96,7 @@ groups:
         labels:
           severity: critical
           component: scheduler
+          audience: human_urgent
         annotations:
           summary: "Scheduler collection is stale"
           description: "No collection recorded for over 15m while the process is up. The collection loop is not completing; the fleet is unmonitored."

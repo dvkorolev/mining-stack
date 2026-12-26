@@ -26,6 +26,7 @@ groups:
         labels:
           severity: critical
           component: logging
+          audience: human_urgent
         annotations:
           summary: "Loki returns no backend logs for the last 10 minutes"
           description: >-
@@ -46,6 +47,7 @@ groups:
         labels:
           severity: warning
           component: logging
+          audience: digest
         annotations:
           summary: "Loki returns no python-scheduler logs for the last 10 minutes"
           description: >-

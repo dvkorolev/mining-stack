@@ -40,6 +40,7 @@ tests:
               fan_id: "0"
               severity: warning
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner rig1 fan 0 at 2500 RPM"
               description: "Warning band 2000-3000 RPM."
@@ -67,6 +68,7 @@ tests:
               fan_id: "1"
               severity: critical
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner rig3 fan 1 at 1500 RPM — critical"
               description: "Below the 2000 RPM critical threshold."

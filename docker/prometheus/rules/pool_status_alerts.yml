@@ -23,6 +23,7 @@ groups:
         labels:
           severity: critical
           component: pool
+          audience: human_urgent
         annotations:
           summary: "Miner {{ $labels.name }} has no live pool"
           description: "Every configured pool reports Dead — {{ $labels.ip }} cannot submit shares."
@@ -52,6 +53,7 @@ groups:
         labels:
           severity: critical
           component: pool
+          audience: human_urgent
         annotations:
           summary: "Pool dead on {{ $value | humanizePercentage }} of the fleet"
           description: "{{ $labels.url }} — check the pool and the uplink before any single miner."
@@ -65,6 +67,7 @@ groups:
         labels:
           severity: critical
           component: pool
+          audience: human_urgent
         annotations:
           summary: "Primary pool dead on {{ $labels.name }}"
           description: "{{ $labels.url }} Dead for 15m — failed over to a backup, or not mining."
@@ -83,6 +86,7 @@ groups:
         labels:
           severity: info
           component: pool
+          audience: agent
         annotations:
           summary: "Backup pool dead on {{ $labels.name }}"
           description: "{{ $labels.url }} Dead for 6h. No impact until failover is needed."

@@ -38,6 +38,7 @@ tests:
           - exp_labels:
               severity: critical
               component: scheduler
+              audience: human_urgent
             exp_annotations:
               summary: "Scheduler collection is stale"
               description: "No collection recorded for over 15m while the process is up. The collection loop is not completing; the fleet is unmonitored."
@@ -64,6 +65,7 @@ tests:
               instance: python-scheduler:8000
               severity: critical
               component: scheduler
+              audience: human_urgent
             exp_annotations:
               summary: "python-scheduler is down"
               description: "Prometheus cannot scrape the scheduler. Nothing is being collected while this is true."

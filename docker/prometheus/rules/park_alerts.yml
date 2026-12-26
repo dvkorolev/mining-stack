@@ -51,6 +51,7 @@ groups:
         labels:
           severity: warning
           component: farm
+          audience: human_urgent
         annotations:
           summary: "Miner {{ $labels.name }} at or below {{ $value | printf \"%.0f\" }}W for the whole last 15m"
           description: "Every reading in the last 15m was under 500W; a machine that keeps mining sits at 2.9-3.6kW. Reboot ramps (1-2min) do not fire this."
@@ -119,6 +120,7 @@ groups:
         labels:
           severity: warning
           component: farm
+          audience: human_urgent
         annotations:
           summary: "Scrypt miner {{ $labels.name }} at 0 MH/s for the whole last 15m"
           description: "Every reading in the last 15m was 0. The DG1+ reports a constant power figure, so hashrate is the signal that can see it standing still."
@@ -137,6 +139,7 @@ groups:
         labels:
           severity: critical
           component: farm
+          audience: human_urgent
         annotations:
           summary: "{{ $value }} miners under 500W in the last 15m"
           description: "Power sag or a manual walk-through at the site. This is the signal that catches the night events."
@@ -154,6 +157,7 @@ groups:
         labels:
           severity: warning
           component: farm
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} PSU input {{ $value | printf \"%.1f\" }}V"
           description: "Below 190V (fleet norm 219-226V) -- mains sag visible in the open, no window wait."
@@ -165,6 +169,7 @@ groups:
         labels:
           severity: critical
           component: farm
+          audience: human_urgent
         annotations:
           summary: "{{ $value }} miners under 190V PSU input"
           description: "Cluster sag on the mains side; single-machine dips stay ParkVinLow's business."
@@ -225,6 +230,7 @@ groups:
           severity: critical
           component: farm
           class: uplink
+          audience: human_urgent
         annotations:
           summary: "{{ $value }} miners have no live pool left"
           description: "Channel, not power: the miners cannot resolve or reach their pools, and ~300s of that makes btminer assert and drop the whole park. Mains voltage stays normal (10-11: 214-227 V, no code 251)."
@@ -252,6 +258,7 @@ groups:
           severity: info
           component: farm
           class: electric
+          audience: digest
         annotations:
           summary: "{{ $value }} miners dark for 15m, but their pools are alive"
           description: "Not the channel -- the path to the pools is working. Points at the mains, a manual walk-through or a mass reboot."

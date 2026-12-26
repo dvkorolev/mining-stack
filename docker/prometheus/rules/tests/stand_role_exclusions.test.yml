@@ -34,6 +34,7 @@ tests:
               algorithm: sha256
               severity: critical
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner p1 offline"
               description: "Unreachable for 5m."
@@ -68,6 +69,7 @@ tests:
               algorithm: sha256
               severity: critical
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner p2 stopped mining"
               description: "Online but not mining for 5m."
@@ -106,6 +108,7 @@ tests:
               algorithm: sha256
               severity: critical
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner p3 SHA-256 0.0 TH/s — critical"
               description: "M30S++_(Stock), below 50% of its rated hashrate."
@@ -152,6 +155,7 @@ tests:
           - exp_labels:
               severity: warning
               component: farm
+              audience: digest
             exp_annotations:
               summary: "Farm average board temp 90.0°C"
               description: "Board (PCB) temp averaged over the fleet; threshold 80°C."
@@ -181,6 +185,7 @@ tests:
           - exp_labels:
               severity: critical
               component: farm
+              audience: human_urgent
             exp_annotations:
               summary: "4 miners offline"
               description: "More than 3 unreachable for 5m."
@@ -229,6 +234,7 @@ tests:
               algorithm: sha256
               severity: warning
               component: miner
+              audience: agent
             exp_annotations:
               summary: "Miner n1 is mining but landing no shares"
               description: "No accepted share in 30m from 192.0.2.100 — pool or credentials on that machine."

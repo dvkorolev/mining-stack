@@ -20,6 +20,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} offline"
           description: "Unreachable for 5m."
@@ -37,6 +38,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $value | printf \"%.0f\" }}°C — critical"
           description: "Board (PCB) temp, limit 85°C. Chips run 20-30°C hotter."
@@ -68,6 +70,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $labels.slot }} chips {{ $value | printf \"%.1f\" }}°C — critical"
           description: "Fleet norm is 90-98°C, limit 105°C. Check that board's airflow and fans."
@@ -79,6 +82,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} stopped mining"
           description: "Online but not mining for 5m."
@@ -113,6 +117,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} faulty — reports mining, hashrate 0"
           description: >-
@@ -154,6 +159,7 @@ groups:
           severity: critical
           component: miner
           algorithm: sha256
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} SHA-256 {{ $value | printf \"%.1f\" }} TH/s — critical"
           # No `expected_hashrate` label exists on any series; the rated figure lives in
@@ -175,6 +181,7 @@ groups:
           severity: critical
           component: miner
           algorithm: scrypt
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} SCRYPT {{ $value | printf \"%.1f\" }} MH/s — critical"
           description: "Below the 7000 MH/s critical threshold; nominal is 14229 MH/s."
@@ -193,6 +200,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $labels.slot }} chips {{ $value | printf \"%.1f\" }}°C"
           description: "Fleet norm is 90-98°C, critical at 105°C. Usually airflow, not the board."
@@ -203,6 +211,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $value | printf \"%.0f\" }}°C — elevated"
           description: "Board (PCB) temp, warning band 75-85°C. Chips run 20-30°C hotter."
@@ -227,6 +236,7 @@ groups:
           severity: warning
           component: miner
           algorithm: sha256
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} SHA-256 {{ $value | printf \"%.1f\" }} TH/s — low"
           # See the note on MinerHashrateCriticalSHA256 about $labels.expected_hashrate.
@@ -245,6 +255,7 @@ groups:
           severity: warning
           component: miner
           algorithm: scrypt
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} SCRYPT {{ $value | printf \"%.1f\" }} MH/s — low"
           description: "Warning band 7000-12000 MH/s; nominal is 14229 MH/s."
@@ -284,6 +295,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} rejecting {{ $value | humanizePercentage }} of shares"
           description: "Warning band 2-5%, measured over an hour and only where the miner submitted more than 100 shares in it."
@@ -302,6 +314,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} rejecting {{ $value | humanizePercentage }} of shares — critical"
           description: "Above 5% sustained over an hour. Nothing on this fleet reached that in the 7 days before this threshold was set; measured rates are 0.03-0.245%."
@@ -313,6 +326,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} fault light on"
           
@@ -335,6 +349,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }}: error count up to {{ $value }} in 15m"
           description: "Worst count in a rolling 15m window, not the current one."
@@ -355,6 +370,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $labels.slot }}: {{ $value | printf \"%.0f\" }} chips"
           description: "Expected {{ with query (printf \"miner_board_chips_expected{name='%s',slot='%s'}\" $labels.name $labels.slot) }}{{ . | first | value | printf \"%.0f\" }}{{ end }} on this board."
@@ -376,6 +392,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} fan {{ $labels.fan_id }} at {{ $value | printf \"%.0f\" }} RPM"
           description: "Warning band 2000-3000 RPM."
@@ -394,6 +411,7 @@ groups:
         labels:
           severity: critical
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} fan {{ $labels.fan_id }} at {{ $value | printf \"%.0f\" }} RPM — critical"
           description: "Below the 2000 RPM critical threshold."
@@ -405,6 +423,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} efficiency {{ $value | printf \"%.1f\" }} J/TH"
           description: "Above the 35 J/TH threshold."
@@ -424,6 +443,7 @@ groups:
           severity: critical
           component: miner
           algorithm: sha256
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} zombie — {{ $value | printf \"%.1f\" }} TH/s at under 200W"
           description: "Drawing only {{ with query (printf \"miner_power_watts{name='%s'}\" $labels.name) }}{{ . | first | value | printf \"%.0f\" }}{{ end }}W — likely stale data after a power cut."
@@ -441,6 +461,7 @@ groups:
           severity: critical
           component: miner
           algorithm: scrypt
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} zombie — {{ $value | printf \"%.1f\" }} MH/s at under 100W"
           description: "Drawing only {{ with query (printf \"miner_power_watts{name='%s'}\" $labels.name) }}{{ . | first | value | printf \"%.0f\" }}{{ end }}W — likely stale data after a power cut."
@@ -455,6 +476,7 @@ groups:
         labels:
           severity: critical
           component: farm
+          audience: human_urgent
         annotations:
           summary: "{{ $value }} miners offline"
           description: "More than 3 unreachable for 5m."
@@ -471,6 +493,7 @@ groups:
           severity: critical
           component: farm
           algorithm: sha256
+          audience: human_urgent
         annotations:
           summary: "Farm SHA-256 at {{ $value | printf \"%.0f\" }} TH/s"
           description: "Below the 1500 TH/s floor, with 10+ miners still mining."
@@ -487,6 +510,7 @@ groups:
           severity: critical
           component: farm
           algorithm: scrypt
+          audience: human_urgent
         annotations:
           summary: "Farm SCRYPT at {{ $value | printf \"%.0f\" }} MH/s"
           description: "Below the 7000 MH/s floor."
@@ -498,6 +522,7 @@ groups:
         labels:
           severity: warning
           component: farm
+          audience: digest
         annotations:
           summary: "Farm average board temp {{ $value | printf \"%.1f\" }}°C"
           description: "Board (PCB) temp averaged over the fleet; threshold 80°C."
@@ -509,6 +534,7 @@ groups:
         labels:
           severity: warning
           component: farm
+          audience: digest
         annotations:
           summary: "Farm drawing {{ $value | humanize }}W"
           description: "Above the 70kW threshold."
@@ -523,6 +549,7 @@ groups:
         labels:
           severity: warning
           component: system
+          audience: digest
         annotations:
           summary: "CPU {{ $value | printf \"%.0f\" }}% on {{ $labels.instance }}"
           description: "Above the 80% threshold for 5m."
@@ -534,6 +561,7 @@ groups:
         labels:
           severity: warning
           component: system
+          audience: digest
         annotations:
           summary: "Memory {{ $value | printf \"%.0f\" }}% on {{ $labels.instance }}"
           description: "Above the 85% threshold for 5m."
@@ -545,6 +573,7 @@ groups:
         labels:
           severity: warning
           component: system
+          audience: human_urgent
         annotations:
           summary: "Disk {{ $value | printf \"%.0f\" }}% free on {{ $labels.instance }}"
           description: "Below the 15% free threshold on /."

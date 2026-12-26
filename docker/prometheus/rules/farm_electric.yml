@@ -50,6 +50,7 @@ groups:
           severity: warning
           component: farm
           class: electric
+          audience: human_urgent
         annotations:
           summary: "{{ $value }} PSU inputs stepped >10V above their own hour"
           description: "Three or more supplies jumped together while the uplink was stable -- a mains step at the site, not a channel event. The absolute ParkVinLow/ParkVinCluster thresholds stay where they are; this rule fires on the change, not the level."

@@ -36,10 +36,14 @@ import {
   processAlertWebhook, 
   getActiveAlerts, 
   getAlertHistory, 
+  getAudienceAlerts,
   getMinerAlerts,
   getAlertStats,
-  cleanupDuplicateAlerts
+  cleanupDuplicateAlerts,
+  VALID_ALERT_AUDIENCES,
+  AlertAudience
 } from '../services/alert.service';
+import { runAlertDigestNow, getDigestMetrics } from '../services/alert-digest.service';
 import {
   rebootMiner,
   rebootMiners,
@@ -608,22 +612,86 @@ router.post('/mining/alerts/webhook', async (req, res, next) => {
   }
 });
 
-// Get active alerts (cached for 3 seconds)
+const parseAudienceQuery = (raw: unknown): { value?: AlertAudience; error?: string } => {
+  if (raw === undefined || raw === '') return {};
+  if (typeof raw !== 'string' || !VALID_ALERT_AUDIENCES.has(raw)) {
+    return {
+      error: `Invalid audience "${String(raw)}"; expected one of ${Array.from(VALID_ALERT_AUDIENCES).join(', ')}`,
+    };
+  }
+  return { value: raw as AlertAudience };
+};
+
+// Get active alerts (cached for 3 seconds); supports ?audience=agent|digest|human_urgent
 router.get('/mining/alerts/active', cacheMiddleware(3), async (req, res, next) => {
   try {
-    const alerts = getActiveAlerts();
+    const { value: audience, error } = parseAudienceQuery(req.query.audience);
+    if (error) {
+      return res.status(400).json({ error });
+    }
+    const alerts = getActiveAlerts(audience);
     res.json(alerts);
   } catch (error) {
     next(error);
   }
 });
 
-// Get alert history (cached for 10 seconds)
+// Get alert history (cached for 10 seconds); supports ?limit=100&audience=agent|digest|human_urgent
 router.get('/mining/alerts/history', cacheMiddleware(10), async (req, res, next) => {
   try {
     const { limit = 100 } = req.query;
-    const alerts = getAlertHistory(parseInt(limit as string, 10));
+    const { value: audience, error } = parseAudienceQuery(req.query.audience);
+    if (error) {
+      return res.status(400).json({ error });
+    }
+    const parsedLimit = parseInt(limit as string, 10);
+    const alerts = getAlertHistory(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 100, audience);
     res.json(alerts);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Agent inbox: active + recently resolved alerts for `audience=agent` (or another specified audience)
+router.get('/mining/alerts/inbox', cacheMiddleware(5), async (req, res, next) => {
+  try {
+    const { value: requestedAudience, error } = parseAudienceQuery(req.query.audience);
+    if (error) {
+      return res.status(400).json({ error });
+    }
+    const audience: AlertAudience = requestedAudience || 'agent';
+    const rawHours = req.query.sinceHours !== undefined ? Number(req.query.sinceHours) : 24;
+    const sinceHours = Number.isFinite(rawHours) && rawHours > 0 ? Math.min(rawHours, 168) : 24;
+    const sinceMs = Date.now() - sinceHours * 60 * 60 * 1000;
+    const { active, recentResolved } = getAudienceAlerts(audience, sinceMs);
+    res.json({
+      audience,
+      sinceHours,
+      counts: {
+        active: active.length,
+        recentResolved: recentResolved.length,
+      },
+      active,
+      recentResolved,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Digest status and manual on-demand trigger (admin only)
+router.get('/mining/alerts/digest/status', async (req, res, next) => {
+  try {
+    res.json(getDigestMetrics());
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/mining/alerts/digest/run', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await runAlertDigestNow();
+    res.json(result);
   } catch (error) {
     next(error);
   }

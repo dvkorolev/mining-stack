@@ -51,6 +51,7 @@ tests:
           - exp_labels:
               severity: critical
               component: uplink
+              audience: human_urgent
               interface: CdcEthernet2
             exp_annotations:
               summary: "Farm uplink down or just reset on CdcEthernet2"
@@ -84,6 +85,7 @@ tests:
           - exp_labels:
               severity: critical
               component: uplink
+              audience: human_urgent
               interface: CdcEthernet2
             exp_annotations:
               summary: "Farm uplink down or just reset on CdcEthernet2"

@@ -32,6 +32,7 @@ groups:
         labels:
           severity: critical
           component: uplink
+          audience: human_urgent
         annotations:
           summary: "Fleet has accepted no shares for 10 minutes"
           description: "Miners are reachable and mining, but earning nothing. Check the 4G session on the dongle, not the router."
@@ -50,6 +51,7 @@ groups:
         labels:
           severity: warning
           component: miner
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} is mining but landing no shares"
           description: "No accepted share in 30m from {{ $labels.ip }} — pool or credentials on that machine."
@@ -108,6 +110,7 @@ groups:
         labels:
           severity: critical
           component: uplink
+          audience: human_urgent
         annotations:
           summary: "Farm uplink down or just reset on {{ $labels.interface }}"
           description: "The router reports no established connection (or its uptime reset). The park starts dropping ~300s later, when btminer sees no pool. Check the 4G session on the dongle and the data allowance; the August outages recovered by themselves."
@@ -142,6 +145,7 @@ groups:
         labels:
           severity: warning
           component: uplink
+          audience: digest
         annotations:
           summary: "{{ $labels.name }} used {{ $value | humanize1024 }}B of the metered uplink in 24h"
           description: "{{ $labels.ip }} is not a miner. Miners use ~9 MB/day each; the link is metered."

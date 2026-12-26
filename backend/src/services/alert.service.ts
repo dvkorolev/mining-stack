@@ -16,6 +16,14 @@ import { createHash } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 
+export type AlertAudience = 'human_urgent' | 'digest' | 'agent';
+
+export const VALID_ALERT_AUDIENCES: ReadonlySet<string> = new Set<AlertAudience>([
+  'human_urgent',
+  'digest',
+  'agent',
+]);
+
 export interface Alert {
   id: string;
   name: string;
@@ -369,18 +377,54 @@ export const processAlertWebhook = async (payload: any): Promise<void> => {
   }
 };
 
-/**
- * Get all active alerts
- */
-export const getActiveAlerts = (): Alert[] => {
-  return Array.from(activeAlerts.values());
+const matchesAudience = (alert: Alert, audience?: string): boolean => {
+  if (!audience) return true;
+  return alert.labels?.audience === audience;
 };
 
 /**
- * Get alert history
+ * Get all active alerts, optionally filtered by exact `labels.audience`.
  */
-export const getAlertHistory = (limit: number = 100): Alert[] => {
-  return alertHistory.slice(0, limit);
+export const getActiveAlerts = (audience?: string): Alert[] => {
+  const all = Array.from(activeAlerts.values());
+  return audience ? all.filter(alert => matchesAudience(alert, audience)) : all;
+};
+
+/**
+ * Get alert history, optionally filtered by exact `labels.audience` before slicing.
+ */
+export const getAlertHistory = (limit: number = 100, audience?: string): Alert[] => {
+  const source = audience
+    ? alertHistory.filter(alert => matchesAudience(alert, audience))
+    : alertHistory;
+  return source.slice(0, limit);
+};
+
+/**
+ * Return alerts scoped to a specific audience split into currently firing and
+ * resolved within the requested lookback window (`sinceMs`).
+ * Used by both the agent inbox endpoint and the periodic digest builder.
+ */
+export const getAudienceAlerts = (
+  audience: AlertAudience,
+  sinceMs: number
+): { active: Alert[]; recentResolved: Alert[] } => {
+  const active = Array.from(activeAlerts.values()).filter(
+    alert => alert.labels?.audience === audience
+  );
+  const recentResolved = alertHistory.filter(
+    alert =>
+      alert.labels?.audience === audience &&
+      alert.status === 'resolved' &&
+      ((alert.resolvedAt ?? alert.firedAt) >= sinceMs || alert.firedAt >= sinceMs)
+  );
+  return { active, recentResolved };
+};
+
+/** Test seam: clear in-memory alert state between unit tests. */
+export const resetAlertStateForTest = (): void => {
+  activeAlerts.clear();
+  alertHistory.length = 0;
 };
 
 /**
@@ -589,6 +633,12 @@ export const getAlertStats = (): {
   warning: number;
   info: number;
   total24h: number;
+  byAudience: {
+    human_urgent: number;
+    digest: number;
+    agent: number;
+    unlabeled: number;
+  };
 } => {
   const active = activeAlerts.size;
   const activeList = Array.from(activeAlerts.values());
@@ -596,11 +646,26 @@ export const getAlertStats = (): {
   const critical = activeList.filter(a => a.severity === 'critical').length;
   const warning = activeList.filter(a => a.severity === 'warning').length;
   const info = activeList.filter(a => a.severity === 'info').length;
+
+  const byAudience = {
+    human_urgent: 0,
+    digest: 0,
+    agent: 0,
+    unlabeled: 0,
+  };
+  for (const alert of activeList) {
+    const aud = alert.labels?.audience;
+    if (aud === 'human_urgent' || aud === 'digest' || aud === 'agent') {
+      byAudience[aud] += 1;
+    } else {
+      byAudience.unlabeled += 1;
+    }
+  }
   
   const last24h = Date.now() - 24 * 60 * 60 * 1000;
   const total24h = alertHistory.filter(a => a.firedAt >= last24h).length;
   
-  return { active, critical, warning, info, total24h };
+  return { active, critical, warning, info, total24h, byAudience };
 };
 
 export const getAlertPersistenceMetrics = (): AlertPersistenceMetrics => {
