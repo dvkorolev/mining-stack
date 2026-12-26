@@ -3,11 +3,112 @@
 Repository review and improvement plan. Originally analysis-only; now also the
 living roadmap, kept in sync with shipped work and the Linear "Mining Stack" project.
 
-Date: 2026-06-17 (original review) · **Last refreshed: 2026-10-20**
-Reviewer: Claude Code
+Date: 2026-06-17 (original review) · **Last refreshed: 2026-12-27**
+Reviewer: Claude Code / Antigravity
 Scope: full repository read (`backend/`, `frontend/`, `python-scheduler/`, Docker/monitoring, deploy scripts).
 
-> **Status at a glance (the Pi runs the backend image from `main` `69a877b`, the scheduler from
+> **Status at a glance, 2026-12-27 01:00 MSK — `DMI-282` + full `DMI-273`/`DMI-274` audience rollout, Alertmanager routing/inhibition (`DMI-72`), rule noise fixes (`DMI-191`, `DMI-256`) and backend digest/inbox deployed live to Pi and independently verified by `miner-ops`.**
+> - **Branch & Git state:** active branch is `feature/dmi274-audience-rollout` (`cafe00c`, pushed to `origin/feature/dmi274-audience-rollout`), stacked on `feature/dmi282-power-without-output` (`4627021`), off `main` (`2c63529`). **Not merged to `main` yet** — waiting on 24 h soak and owner approval. Note: `origin/fix/dmi275-prometheus-stale` (`74aeb64`, 2026-12-19, Prometheus freshness/UI) is also unmerged on GitHub. Local branch `docs/handoff-20261215` (`e540be5`) is superseded once this `PROJECT_STATE.md` is committed.
+> - ✅ **Deployed live on Pi (`100.119.15.37`, 2026-12-26/27) & verified by both sessions:**
+>   - **DMI-282 (`4627021`):** `ParkPowerWithoutOutput` (`sha256`, `>1 kW` and `<30%` nameplate for `2h`, `keep_firing_for: 15m`, `component: farm`, `audience: human_urgent`, stand excluded), fitted by `bin/dmi282_backtest.py` across 94 days of TSDB. Verified live during `.74`'s recovery ramp (did not false-fire).
+>   - **DMI-273 / DMI-274 (`acd7047`, `cafe00c`):**
+>     - Every alerting rule now carries an exact `audience` label (`human_urgent` | `agent` | `digest`): **59 Prometheus alerting rules** (`human_urgent: 21`, `agent: 16`, `digest: 22`) + **2 Loki ruler rules** (`LokiCannotReadBackendLogs: human_urgent`, `LokiCannotReadSchedulerLogs: digest`). Enforced on disk by `backend/test/alert-rules-audience.test.js` (also forbids `component: miner` + `human_urgent` and cross-checks promtool `exp_labels.audience`).
+>     - **Backend (`sha256:924f3bb1…`, `revision=acd7047-crlffix`, `arm64`, `/health` → `200 healthy`, rollback tag `backend:rollback-20261226`):** added `?audience=agent|digest|human_urgent` filtering (`400` on invalid value, filters history before `limit`) on `/api/mining/alerts/active` and `/api/mining/alerts/history`, `byAudience` in `/api/mining/alerts/stats`, `GET /api/mining/alerts/inbox`, and an opt-in periodic digest service (`backend/src/services/alert-digest.service.ts`, `ALERT_DIGEST_ENABLED=false` by default — currently `alert_digest_enabled 0` on Pi — with `GET /api/mining/alerts/digest/status`, admin `POST /api/mining/alerts/digest/run`, and `alert_digest_runs_total{outcome}` on `/metrics`).
+>     - **`backend/Dockerfile` Windows-build fix:** added `sed -i 's/\r$//' /app/init.sh` so ARM64 images built from a Windows checkout execute cleanly on Alpine (first deploy caught `init.sh: not found` due to CRLF; immediately rolled back, fixed, gated with a real ARM64 `/app/init.sh` run, and re-deployed).
+>     - **Alertmanager (`docker/alertmanager/alertmanager.yml`, `DMI-72` + `DMI-273`):** migrated deprecated `match`/`match_re` to `matchers` by `audience`, removed unused `default-receiver` and duplicate `critical-receiver` (`continue: true`), added 5 `inhibit_rules` (`ParkPowerEvent` and `FarmHashrateDropSHA256` suppress `agent|digest`; `MinerOffline|MinerNotMining` suppress derived per-IP rules; `PrimaryPoolDead` suppresses `BackupPoolDead` per IP; `ParkMinerDark` suppresses `MinerZombieStateSHA256` per IP). Validated with `amtool check-config` + `amtool config routes test`, deployed (`AM_RELOAD=200`, backup `alertmanager.yml.bak-20261226`).
+>     - **Rule noise & anti-flap fixes from `miner-ops` read-back (`cafe00c`):**
+>       - `PrimaryPoolDead` (`DMI-191`): excludes scrypt miners via `unless on(ip,name) miner_hashrate_mhs{algorithm="scrypt"}` (`miner_pool_alive` carries no `algorithm` label) and routes single-miner failover to `audience: agent`; `.78` DG1+ false positive is gone (`state=inactive`, `alerts=0`).
+>       - `MinerFanSpeedCritical` (`DMI-256`): gated on `max_over_time(miner_fan_speed_rpm[24h]) > 0` (eliminates all 12 permanently-zero fabricated pyasic slots while preserving real fan-stall detection, tested in `fan_speed_join.test.yml`); all chronic hardware-condition rules (`MinerTemperatureHigh`, `MinerHighTemperature`, `MinerBoardChipTempHigh/Critical`, `MinerErrors`, `MinerPoorEfficiency`, `MinerFanSpeedWarning/Critical`, `BackupPoolDead`) moved to `audience: digest`.
+>       - Park rules: `ParkMinerDark` (`for: 5m`, `keep_firing_for: 15m`, `audience: agent`), `ParkPowerEvent` (`for: 5m`, `keep_firing_for: 15m`, `audience: human_urgent`), `keep_firing_for: 15m` on 7 park rules total (`pool_scrypt_and_park_flap.test.yml`).
+>   - **Validation & independent read-back:** `promtool` (`prom/prometheus:v3.14.0`) **60 rules, 9/9 test suites `SUCCESS`**; `backend` full test suite in `node:18.18.2-alpine` **175/175 pass**; Pi live read-back (`PROM_RELOAD=200`, `AM_RELOAD=200`) **60 rules, 0 unhealthy**, active Prometheus alerts dropped **39 → 22** with **`human_urgent: 0`, `agent: 0`, `digest: 22`**. Independent `miner-ops` read-back at **2026-12-27 00:20 MSK PASSED all 4 config items**; 24 h soak now running.
+> - ✅ **`.74` (`rebuildm30`) recovered (2026-12-26 23:16 MSK, `miner-ops`):** LuCI reboot cleared the 19-day `Slot1 wait protect` firmware freeze (`20221009.17.Rel`); back at **~100.4 TH/s @ 3204 W**, `upfreq_complete_raw = 1`.
+> - ⚠️ **Operational notes recorded 2026-12-26/27:**
+>   - **Loki ruler loads *every* file in `/loki/rules/fake/` regardless of extension** — a `.bak-*` copy inside `rules/fake/` produces duplicate rule groups. Backups for Loki rules must live outside `rules/fake/` (moved to `/opt/mining-stack/docker/loki/read_path_alerts.yml.bak-20261226`; live Loki read-back verified at exactly 2 rules).
+>   - **Pi `/etc/docker/daemon.json`** still lists `100.121.189.88:5001` (old Mac Tailscale IP; this Windows host is `100.67.236.16`). Transferring targeted images via `docker save` + `scp -C` + `docker load` (tagged `100.121.189.88:5001/backend:latest`) avoids editing `daemon.json` and restarting the Pi's Docker daemon.
+>   - **New metric note from `miner-ops` (outside `DMI-273`):** `miner_hashrate_ths` exports `hash-average`, not `hash-1min`, so when `.53` stalled at 23 W on 12-17 and 12-22 it still reported ~110 TH/s for 7.5–7.8 h (caught by `ParkMinerDark` / `MinerZombieStateSHA256`, not by hashrate rules).
+
+> **Status at a glance, 2026-12-15.** `main` = `2c63529` (2026-11-09). Nothing has been merged since.
+> This refresh is a document-only catch-up. The Pi was **not** read for it. Every deploy fact below
+> is quoted from a Linear comment, with that comment's date.
+> - ✅ **Merged into `main` after the 10-20 refresh** (all three tickets are Done):
+>   - **DMI-243** (`e0cbf37`, `6f9ee1e`, `dc77952`): `farm:no_live_pool:count`, `ParkNoLivePool` and
+>     `ParkDarkWithLivePools` in `park_alerts.yml`, plus `FarmChannelDown` in `uplink_alerts.yml`.
+>     A cut uplink is now told apart from a power event: the miners lose every pool about 4 minutes
+>     before the park goes dark. The calibration comes from `miner-ops` and is recorded on the ticket.
+>     Over 30 days the rule finds exactly one episode, the 2026-10-11 outage. `FarmChannelDown` reads
+>     `router_uplink_connected == 0` or `resets()` of the uptime. It does not use `changes()`, which is
+>     true on every scrape of a healthy link.
+>   - **DMI-245** (`803fc54`): `FarmVinStep` moved from the Pi-only `farm_electric.yml` into the repo.
+>     It fires on a ≥10 V step on ≥3 supplies while the uplink is stable. `FarmChannelReset` was
+>     dropped as a duplicate of `FarmChannelDown`. `ParkVinLow`/`ParkVinCluster` (`< 190 V`) were kept
+>     on purpose, as the comment in `farm_electric.yml` says. No supply has gone below 199.5 V in
+>     24 days, so they have never fired. Whether to retire them is still open.
+>   - **DMI-274** (`6b47510`): `notifier.service` reads an `audience` label. `agent`/`digest`
+>     suppress the immediate send with a counted reason. The alert is still recorded.
+>     `human_urgent`, a missing label or an unknown value all keep the old policy.
+>     ⚠️ **It is inert today:** no rule in `docker/prometheus/rules/` carries `audience`
+>     (checked by grep 2026-12-15). The parent DMI-273 is marked Done anyway. Rolling the label out
+>     to rules, the digest and the agent inbox remains real work.
+>   - Tests: 3 new promtool files (`farm_channel_down`, `farm_vin_step`, `park_no_live_pool`) and
+>     2 backend files (`alert-audience`, `notifier`). The 11-09 comments record mutation and negative
+>     controls for both suites.
+> - ✅ **The Pi's rules equal `main`. Measured 2026-12-16 ~00:15 MSK by a read-only
+>   `/api/v1/rules`:** 12 groups, 58 alerting + 1 recording, all `health=ok`. The repo also has 59
+>   rules, and no name exists on one side only. Expression, `for` and labels match on all 59, once
+>   Prometheus's own rendering is allowed for: 57 differ only in whitespace, and 2 only in
+>   normalisation (`[24h]`→`[1d]`, `500e6`→`500000000`). Annotations were not compared. Linear's
+>   record (DMI-243, 10-20/10-21) said the same. That record cites a commit `9c37919` that **does not
+>   exist in this repository**, most likely the `miner-ops` repo.
+>   - *Files (SSH, `/opt/mining-stack/docker/prometheus/rules`):* 6 of 7 `.yml` are **byte-identical**
+>     to `main`. `uplink_alerts.yml` differs only in a 4-line comment: the Pi has the text from before
+>     `FarmChannelReset` was retired. Nothing in `main` is missing on the Pi. The Pi also holds
+>     `farm_channel.yml.retired-20261020`, `farm_electric.yml.retired-20261020` and 10 `.bak-*`
+>     copies, all outside the `*.yml` glob.
+>   - *Images (`docker inspect`):*
+>     - backend: label `org.opencontainers.image.revision` = `6b475100bdb5…`, exactly `main`'s
+>       DMI-274 commit; started 2026-11-02 17:11 UTC; image `afa5265de567`. DMI-274 **is** deployed.
+>     - scheduler: image `c1f3c1e60f91`, built 2026-10-20 16:06 MSK, started 13:07 UTC.
+>     - frontend: image `936da44d83f8`, built 2026-10-20 00:14 MSK.
+>     - Neither the scheduler nor the frontend carries a revision label. Their build times match the
+>       recorded `db3ff6e`/`d3e00ca` deploys; that is not proof by label.
+>     - Rollback tags present: `backend:rollback-dmi274-20261102T170406Z`, `*:rollback-20261020*`.
+>   - SSH from this Windows machine works as `admin@100.119.15.37`. The owner accepted the host key
+>     on 2026-12-16.
+> - 🚨 **`.74` (`rebuildm30`) has been burning power for 8 days at ~10% output, and no human was
+>   told.** Measured 2026-12-16 from Prometheus (read-only). The earlier session's "~4 TH/s" was a
+>   trough; the 12-hour averages run 7–17.
+>   - **Before:** a steady 105.9–106.5 TH/s at ~3400–3427 W, max temperature 91 °C, from 11-24
+>     onward.
+>   - **The event:** 2026-12-07 at 09:25–09:30 UTC, **the whole farm dropped together**. The other
+>     machines went 2005 → 550 → 501 TH/s and were back to 1910 by 10:30. Mains read 213.8 → 220.5 V
+>     on `.74`. `.74`'s uptime reset then (732 033 s at the time of reading).
+>   - **After:** every other machine recovered. `.74` came back at **~10–15 TH/s and ~2900–2970 W**:
+>     slot0 ~4–6, **slot1 ~0.1**, slot2 ~7–9 TH/s. Slot1's chips read **104 °C**, fans 7650–7680 rpm.
+>     Two power instruments agree: `miner_power_watts` 2865 W, and `get_psu` `pin` 2868 W. For hashrate
+>     there is only the machine's own report; pool shares cannot confirm it, because vardiff equalises
+>     the per-worker share rate.
+>   - **The discriminator exists already.** `miner_upfreq_complete_raw` is **0 on `.74` alone**, out
+>     of 18 machines that publish it. It read 1 before 12-07 and 0 for all 8 days since: the machine
+>     never left the boot/upfreq phase. That is the stuck-after-restart signal DMI-224 was looking for,
+>     seen on one live case.
+>   - **Why nobody heard:** the 12-07 event itself did reach a phone (`ParkPowerEvent`,
+>     `FarmVinStep`, 13 × `ParkMinerDark`; ntfy delivered +51 in the 4 h window). The aftermath
+>     reached no one. The firing alerts on `.74` are `MinerHashrateCriticalSHA256`,
+>     `MinerHighTemperature`, `MinerPoorEfficiency` and `MinerBoardChipTempHigh`, all
+>     `component: miner`, so all suppressed. `ParkMinerDark` needs power below 500 W.
+>   - **This is not the "run to failure" case of item 0 below:** a machine drawing ~2.9 kW for ~10%
+>     output is a farm cost, not a degradation to watch.
+>   - Remote reboot is not possible, per the earlier session (`apiswitch` off, 4433 refused).
+>     Consistent with that, no `miner_apiswitch` series exists for `.74`.
+>   - ⏳ **Owner decisions:**
+>     - an on-site reboot;
+>     - a `component: farm` rule for "power > 1 kW and hashrate < 30% of nameplate for > 1 h", and/or
+>       "`upfreq_complete_raw == 0` for > 1 h on a production machine".
+> - ⏳ **Still open from 10-20, unchanged:** the DMI-136 flip (waits on a reboot/ramp observation or
+>   an explicit waiver), DMI-109's stuck-vs-dead question, DMI-216, DMI-42 (`pool_apis` missing; the
+>   11-02 deploy saw its warning again).
+
+> **Status at a glance, 2026-10-20 (the Pi runs the backend image from `main` `69a877b`, the scheduler from
 > `db3ff6e` (the Upfreq probe) and the frontend from `d3e00ca`, all deployed 2026-10-20. `main` has
 > moved only by documentation since, so there is nothing to redeploy. ✅ The switch has now been
 > *measured against the live fleet* instead of argued about: a bounded `COLLECTION_COMPARE` window
@@ -575,6 +676,30 @@ Site-specific network/ops details (router credentials, Tailscale footguns, 4G co
 ## What to pick up next
 
 Ordered by value, not by ticket number.
+
+**Reordered 2026-12-27. `DMI-282` + `DMI-273`/`DMI-274` + `DMI-72` + `DMI-191` + `DMI-256` are live on Pi and verified by `miner-ops`; next is soak verification, branch merge, and deciding digest activation:**
+
+1. **24 h soak read-back (~2026-12-28 00:20 MSK, with `miner-ops`):** confirm `human_urgent` = 0 deliveries on a quiet farm, `agent` = 0 active on a healthy fleet, and Alertmanager converged cleanly after `resolve_timeout`.
+2. **Owner decision on `ALERT_DIGEST_ENABLED=true`:** currently `false` (`alert_digest_enabled 0`) on Pi so the deploy didn't change runtime pushes unasked. Enable in `/opt/mining-stack/.env` + recreate `backend` if a daily single-message digest for the 22 `digest`-audience alerts is wanted.
+3. **Merge & branch cleanup into `main`:** commit this `PROJECT_STATE.md` update, merge `feature/dmi274-audience-rollout` (carries `DMI-282` + `DMI-273/274` + `DMI-72` + `DMI-191` + `DMI-256` + `Dockerfile` CRLF fix) into `main`, review/test `origin/fix/dmi275-prometheus-stale` (`74aeb64`), and retire superseded local branches (`docs/handoff-20261215`, `feature/dmi282-power-without-output`).
+4. **`hash-1min` vs `hash-average` in `miner_hashrate_ths` (flagged by `miner-ops`):** evaluate publishing `hash-1min` so 23 W stalls like `.53` (12-17, 12-22) aren't masked in `MinerHashrateCriticalSHA256` / `FarmHashrateDropSHA256`.
+5. **Remaining open items:** `ParkVinLow`/`ParkVinCluster` (retire in favour of `FarmVinStep` or keep as floor), `DMI-136` flip (or waiver), `DMI-109` stuck-vs-dead, `DMI-216`, `DMI-42` (`pool_apis` missing on every boot).
+
+**Reordered 2026-12-15. Repo and Pi have drifted apart on paper, and one machine is costing money:**
+
+1. ✅ **Read the Pi (2026-12-16):** the rules equal `main` (one comment-only drift in
+   `uplink_alerts.yml`), and the backend runs `6b47510`. `main` and production agree.
+2. **`.74`: power without production.** Now measured; see the status block. The owner decides the
+   on-site reboot. Separately, the rule: `component: farm`, the stand exclusion, a promtool test with
+   a positive control, and a 30-day backtest before the threshold is fixed. That backtest is the
+   DMI-243 pattern. It also answers how often this has happened unseen. The `upfreq_complete_raw ==
+   0` arm needs its own history check first. Earlier entries hold that `0` is normal during the
+   boot/upfreq window, so it only means "stuck" after a dwell.
+3. **DMI-274's label rollout.** The backend reads `audience` and no rule sets it. Decide per file
+   which rules are `agent`/`digest`. Until then the routing exists only in tests.
+4. **`ParkVinLow`/`ParkVinCluster`:** retire them in favour of `FarmVinStep`, or keep them as a floor.
+   Owner's call. They have never fired.
+5. Then the 10-20 list: the DMI-136 flip (or a waiver), DMI-109 stuck-vs-dead, DMI-216, DMI-42.
 
 **Reordered 2026-09-23 — the window ran, so the flip is measured now rather than argued; what remains is one written delta and one decision:**
 
