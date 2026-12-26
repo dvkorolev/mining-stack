@@ -1,0 +1,123 @@
+# DMI-191 + DMI-273:
+#   * PrimaryPoolDead must exclude scrypt miners (DG1+ on .78 publishes
+#     miner_pool_alive=0 permanently while hashing at nameplate) and route to
+#     audience=agent for single-miner SHA-256 failovers.
+#   * ParkMinerDark (agent) and ParkPowerEvent (human_urgent) carry `for: 5m`
+#     and `keep_firing_for: 15m` anti-flap windows.
+rule_files:
+  - ../pool_status_alerts.yml
+  - ../park_alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # PrimaryPoolDead: fires on SHA-256 miner, stays silent on scrypt miner.
+  - interval: 1m
+    input_series:
+      - series: 'miner_pool_alive{ip="192.0.2.10",name="sha1",url="gate.emcd.network:3333",pool_index="0"}'
+        values: '0x20'
+      - series: 'miner_pool_alive{ip="192.0.2.78",name="DG1+",url="gate.emcd.network:3434",pool_index="0"}'
+        values: '0x20'
+      - series: 'miner_hashrate_mhs{ip="192.0.2.78",name="DG1+",model="DG1+_(Stock)",algorithm="scrypt"}'
+        values: '14200x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PrimaryPoolDead
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.10
+              name: sha1
+              url: gate.emcd.network:3333
+              pool_index: "0"
+              severity: critical
+              component: pool
+              audience: agent
+            exp_annotations:
+              summary: "Primary pool dead on sha1"
+              description: "gate.emcd.network:3333 Dead for 15m — failed over to a backup, or not mining."
+
+  # ParkMinerDark: for: 5m dwell + keep_firing_for: 15m hold after recovery.
+  - interval: 1m
+    input_series:
+      # Low power from t=0..25m, then recovers to 3200W from t=26m..60m.
+      # max_over_time[15m] < 500 is true from t=0..25m, so `for: 5m` fires at t=5m.
+      # At t=26m it recovers, so `keep_firing_for: 15m` keeps it firing at t=35m
+      # and clears it by t=45m.
+      - series: 'miner_power_watts{ip="192.0.2.53",name="dark1"}'
+        values: '100x25 3200x35'
+      - series: 'miner_role{ip="192.0.2.53",name="dark1",role="production"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ParkMinerDark
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ParkMinerDark
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.53
+              name: dark1
+              severity: warning
+              component: farm
+              audience: agent
+            exp_annotations:
+              summary: "Miner dark1 at or below 100W for the whole last 15m"
+              description: "Every reading in the last 15m was under 500W; a machine that keeps mining sits at 2.9-3.6kW. Reboot ramps (1-2min) do not fire this."
+      - eval_time: 35m
+        alertname: ParkMinerDark
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.53
+              name: dark1
+              severity: warning
+              component: farm
+              audience: agent
+            exp_annotations:
+              summary: "Miner dark1 at or below 100W for the whole last 15m"
+              description: "Every reading in the last 15m was under 500W; a machine that keeps mining sits at 2.9-3.6kW. Reboot ramps (1-2min) do not fire this."
+      - eval_time: 45m
+        alertname: ParkMinerDark
+        exp_alerts: []
+
+  # ParkPowerEvent: for: 5m dwell + keep_firing_for: 15m, audience=human_urgent.
+  - interval: 1m
+    input_series:
+      - series: 'miner_power_watts{ip="192.0.2.60",name="p1"}'
+        values: '100x10 3200x50'
+      - series: 'miner_power_watts{ip="192.0.2.61",name="p2"}'
+        values: '100x10 3200x50'
+      - series: 'miner_power_watts{ip="192.0.2.62",name="p3"}'
+        values: '100x10 3200x50'
+      - series: 'miner_role{ip="192.0.2.60",name="p1",role="production"}'
+        values: '1x60'
+      - series: 'miner_role{ip="192.0.2.61",name="p2",role="production"}'
+        values: '1x60'
+      - series: 'miner_role{ip="192.0.2.62",name="p3",role="production"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ParkPowerEvent
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ParkPowerEvent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: farm
+              audience: human_urgent
+            exp_annotations:
+              summary: "3 miners under 500W in the last 15m"
+              description: "Power sag or a manual walk-through at the site. This is the signal that catches the night events."
+      - eval_time: 30m
+        alertname: ParkPowerEvent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: farm
+              audience: human_urgent
+            exp_annotations:
+              summary: "3 miners under 500W in the last 15m"
+              description: "Power sag or a manual walk-through at the site. This is the signal that catches the night events."
+      - eval_time: 45m
+        alertname: ParkPowerEvent
+        exp_alerts: []

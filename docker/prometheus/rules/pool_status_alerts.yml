@@ -61,13 +61,18 @@ groups:
       # Critical: the pool a miner is actually mining on is dead. Backups exist,
       # but a miner that has failed over is earning at whatever the backup pays
       # and nobody would otherwise notice.
+      #
+      # Scrypt miners (DG1+ on .78, DMI-191) do not report live pool status and
+      # permanently publish `miner_pool_alive=0` while hashing at nameplate;
+      # exclude them via `miner_hashrate_mhs{algorithm="scrypt"}` because
+      # `miner_pool_alive` does not carry an `algorithm` label.
       - alert: PrimaryPoolDead
-        expr: miner_pool_alive{pool_index="0"} == 0
+        expr: (miner_pool_alive{pool_index="0"} == 0) unless on(ip,name) miner_hashrate_mhs{algorithm="scrypt"}
         for: 15m
         labels:
           severity: critical
           component: pool
-          audience: human_urgent
+          audience: agent
         annotations:
           summary: "Primary pool dead on {{ $labels.name }}"
           description: "{{ $labels.url }} Dead for 15m — failed over to a backup, or not mining."
@@ -86,7 +91,7 @@ groups:
         labels:
           severity: info
           component: pool
-          audience: agent
+          audience: digest
         annotations:
           summary: "Backup pool dead on {{ $labels.name }}"
           description: "{{ $labels.url }} Dead for 6h. No impact until failover is needed."

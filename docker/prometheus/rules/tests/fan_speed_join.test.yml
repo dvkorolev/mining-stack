@@ -40,7 +40,7 @@ tests:
               fan_id: "0"
               severity: warning
               component: miner
-              audience: agent
+              audience: digest
             exp_annotations:
               summary: "Miner rig1 fan 0 at 2500 RPM"
               description: "Warning band 2000-3000 RPM."
@@ -68,7 +68,35 @@ tests:
               fan_id: "1"
               severity: critical
               component: miner
-              audience: agent
+              audience: digest
             exp_annotations:
               summary: "Miner rig3 fan 1 at 1500 RPM — critical"
+              description: "Below the 2000 RPM critical threshold."
+
+  # DMI-256: permanently-zero fabricated pyasic slot must NOT fire, while a
+  # real fan that was spinning in the last 24h and stalls to 0 MUST still fire.
+  - interval: 1m
+    input_series:
+      - series: 'miner_fan_speed_rpm{ip="192.0.2.14",name="msg-zero",model="M30S++",fan_id="0"}'
+        values: '0x20'
+      - series: 'miner_is_mining{ip="192.0.2.14",name="msg-zero",model="M30S++",algorithm="sha256"}'
+        values: '1x20'
+      - series: 'miner_fan_speed_rpm{ip="192.0.2.15",name="stalled",model="M30S++",fan_id="0"}'
+        values: '5500x5 0x15'
+      - series: 'miner_is_mining{ip="192.0.2.15",name="stalled",model="M30S++",algorithm="sha256"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MinerFanSpeedCritical
+        exp_alerts:
+          - exp_labels:
+              ip: 192.0.2.15
+              name: stalled
+              model: M30S++
+              fan_id: "0"
+              severity: critical
+              component: miner
+              audience: digest
+            exp_annotations:
+              summary: "Miner stalled fan 0 at 0 RPM — critical"
               description: "Below the 2000 RPM critical threshold."

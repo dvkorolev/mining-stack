@@ -52,8 +52,10 @@ COPY src/config ./dist/config
 COPY init.sh ./init.sh
 COPY scripts ./scripts
 
-# Create logs directory and set permissions in single layer
+# Create logs directory and set permissions in single layer.
+# Strip CRLF from init.sh so images built from a Windows checkout still execute on Alpine.
 RUN mkdir -p /app/logs && \
+    sed -i 's/\r$//' /app/init.sh && \
     chown -R node:node /app && \
     chmod +x /app/init.sh && \
     (test -f /app/dist/scripts/migrate-yaml-to-db.js || echo "Warning: Migration script not found")

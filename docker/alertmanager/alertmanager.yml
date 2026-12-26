@@ -1,43 +1,96 @@
+# Alertmanager routing and inhibition (DMI-72, DMI-273, DMI-274).
+#
+# Uses modern `matchers` syntax (replacing deprecated `match`/`match_re`,
+# DMI-72) and removes the dead `default-receiver` and duplicate
+# `critical-receiver` (`continue: true`) that previously posted critical alerts
+# twice to the same backend webhook.
+#
+# All three audience receivers post to the backend webhook so every alert is
+# recorded in SQLite and exposed via `/api/mining/alerts/*`; `notifier.service`
+# enforces immediate phone delivery for `human_urgent` only, while `agent` and
+# `digest` are recorded without immediate pushes.
 global:
   resolve_timeout: 5m
 
 route:
-  group_by: ['alertname', 'job']
-  group_wait: 10s  # Reduced from 30s for faster notifications
+  receiver: 'digest-receiver'
+  group_by: ['alertname', 'audience']
+  group_wait: 30s
   group_interval: 5m
-  repeat_interval: 4h
-  receiver: 'default-receiver'
+  repeat_interval: 24h
   routes:
-    # Critical alerts go to both webhook and Telegram
-    - match:
-        severity: critical
-      receiver: 'critical-receiver'
-      continue: true
-    # All alerts go to webhook
-    - match_re:
-        alertname: '.*'
-      receiver: 'webhook-receiver'
+    - matchers:
+        - audience="human_urgent"
+      receiver: 'human-receiver'
+      group_wait: 10s
+      group_interval: 5m
+      repeat_interval: 1h
+      continue: false
+    - matchers:
+        - audience="agent"
+      receiver: 'agent-receiver'
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 30m
+      continue: false
+    - matchers:
+        - audience="digest"
+      receiver: 'digest-receiver'
+      group_wait: 5m
+      group_interval: 1h
+      repeat_interval: 24h
+      continue: false
+
+inhibit_rules:
+  # 1. Farm-wide power or SHA-256 drop suppresses per-machine agent/digest storm.
+  - source_matchers:
+      - alertname="ParkPowerEvent"
+    target_matchers:
+      - audience=~"agent|digest"
+  - source_matchers:
+      - alertname="FarmHashrateDropSHA256"
+    target_matchers:
+      - audience=~"agent|digest"
+
+  # 2. A machine that is offline or stopped mining suppresses derived per-IP alerts.
+  - source_matchers:
+      - alertname=~"MinerOffline|MinerNotMining"
+    target_matchers:
+      - alertname=~"MinerHashrate.*|MinerNoSharesAccepted|MinerPoorEfficiency|MinerZombieState.*"
+    equal: ['ip']
+
+  # 3. Dead primary pool already implies failover pressure; suppress backup noise.
+  - source_matchers:
+      - alertname="PrimaryPoolDead"
+    target_matchers:
+      - alertname="BackupPoolDead"
+    equal: ['ip']
+
+  # 4. A dark machine (<500W) should not also report zombie state on the same IP.
+  - source_matchers:
+      - alertname="ParkMinerDark"
+    target_matchers:
+      - alertname="MinerZombieStateSHA256"
+    equal: ['ip']
 
 receivers:
-- name: 'default-receiver'
-  webhook_configs:
-  - url: 'http://backend:5000/api/mining/alerts/webhook'
-    send_resolved: true
-    http_config:
-      follow_redirects: true
+  - name: 'human-receiver'
+    webhook_configs:
+      - url: 'http://backend:5000/api/mining/alerts/webhook'
+        send_resolved: true
+        http_config:
+          follow_redirects: true
 
-- name: 'webhook-receiver'
-  webhook_configs:
-  - url: 'http://backend:5000/api/mining/alerts/webhook'
-    send_resolved: true
-    http_config:
-      follow_redirects: true
+  - name: 'agent-receiver'
+    webhook_configs:
+      - url: 'http://backend:5000/api/mining/alerts/webhook'
+        send_resolved: true
+        http_config:
+          follow_redirects: true
 
-- name: 'critical-receiver'
-  # Telegram notifications (configure in alertmanager.telegram.yml if needed)
-  # See alertmanager.telegram.yml.example for Telegram setup
-  webhook_configs:
-  - url: 'http://backend:5000/api/mining/alerts/webhook'
-    send_resolved: true
-    http_config:
-      follow_redirects: true
+  - name: 'digest-receiver'
+    webhook_configs:
+      - url: 'http://backend:5000/api/mining/alerts/webhook'
+        send_resolved: true
+        http_config:
+          follow_redirects: true

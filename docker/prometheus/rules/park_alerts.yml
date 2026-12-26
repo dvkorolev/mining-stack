@@ -48,10 +48,12 @@ groups:
       # counter's business, not a per-machine warning's.
       - alert: ParkMinerDark
         expr: (max_over_time(miner_power_watts[15m]) < 500) unless on(ip,name) miner_role{role="stand"}
+        for: 5m
+        keep_firing_for: 15m
         labels:
           severity: warning
           component: farm
-          audience: human_urgent
+          audience: agent
         annotations:
           summary: "Miner {{ $labels.name }} at or below {{ $value | printf \"%.0f\" }}W for the whole last 15m"
           description: "Every reading in the last 15m was under 500W; a machine that keeps mining sits at 2.9-3.6kW. Reboot ramps (1-2min) do not fire this."
@@ -101,6 +103,7 @@ groups:
             and on(ip,name) (miner_power_watts{algorithm="sha256"} > 1000)
           ) unless on(ip,name) miner_role{role="stand"}
         for: 2h
+        keep_firing_for: 15m
         labels:
           severity: warning
           component: farm
@@ -117,6 +120,7 @@ groups:
       # across the park, so this discriminates on `algorithm` instead.
       - alert: ParkScryptIdle
         expr: (max_over_time(miner_hashrate_mhs{algorithm="scrypt"}[15m]) == 0) unless on(ip,name) miner_role{role="stand"}
+        keep_firing_for: 15m
         labels:
           severity: warning
           component: farm
@@ -136,6 +140,8 @@ groups:
       # mass recovery ramp -- and all three are worth a look.
       - alert: ParkPowerEvent
         expr: count((min_over_time(miner_power_watts[15m]) < 500) unless on(ip,name) miner_role{role="stand"}) >= 3
+        for: 5m
+        keep_firing_for: 15m
         labels:
           severity: critical
           component: farm
@@ -154,6 +160,7 @@ groups:
       # (different protocol), so it cannot appear either way.
       - alert: ParkVinLow
         expr: (miner_psu_input_volts < 190) unless on(ip,name) miner_role{role="stand"}
+        keep_firing_for: 15m
         labels:
           severity: warning
           component: farm
@@ -166,6 +173,7 @@ groups:
       # same low mains at once is the site's input, not any one PSU.
       - alert: ParkVinCluster
         expr: count((miner_psu_input_volts < 190) unless on(ip,name) miner_role{role="stand"}) >= 3
+        keep_firing_for: 15m
         labels:
           severity: critical
           component: farm
@@ -226,6 +234,7 @@ groups:
       - alert: ParkNoLivePool
         expr: farm:no_live_pool:count >= 3
         for: 2m
+        keep_firing_for: 15m
         labels:
           severity: critical
           component: farm

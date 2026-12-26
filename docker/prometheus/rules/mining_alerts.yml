@@ -38,7 +38,7 @@ groups:
         labels:
           severity: critical
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $value | printf \"%.0f\" }}°C — critical"
           description: "Board (PCB) temp, limit 85°C. Chips run 20-30°C hotter."
@@ -70,7 +70,7 @@ groups:
         labels:
           severity: critical
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $labels.slot }} chips {{ $value | printf \"%.1f\" }}°C — critical"
           description: "Fleet norm is 90-98°C, limit 105°C. Check that board's airflow and fans."
@@ -200,7 +200,7 @@ groups:
         labels:
           severity: warning
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $labels.slot }} chips {{ $value | printf \"%.1f\" }}°C"
           description: "Fleet norm is 90-98°C, critical at 105°C. Usually airflow, not the board."
@@ -211,7 +211,7 @@ groups:
         labels:
           severity: warning
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} board {{ $value | printf \"%.0f\" }}°C — elevated"
           description: "Board (PCB) temp, warning band 75-85°C. Chips run 20-30°C hotter."
@@ -349,7 +349,7 @@ groups:
         labels:
           severity: warning
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }}: error count up to {{ $value }} in 15m"
           description: "Worst count in a rolling 15m window, not the current one."
@@ -392,26 +392,26 @@ groups:
         labels:
           severity: warning
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} fan {{ $labels.fan_id }} at {{ $value | printf \"%.0f\" }} RPM"
           description: "Warning band 2000-3000 RPM."
           
       # Critical: Fan speed critically low (below 2000 RPM)
       #
-      # Same matcher as MinerFanSpeedWarning (DMI-96). Note that a published `0`
-      # is a real reading here, not an absent one: on the five `Msg`-shaped
-      # machines pyasic still fabricates `0` for both fans until DMI-136's flip
-      # (DMI-192). Repairing this rule makes those zeros visible as active
-      # alerts on `component: miner`, which this site suppresses for
-      # notification; the values become real when the flip lands.
+      # Same matcher as MinerFanSpeedWarning (DMI-96). Gated on
+      # `max_over_time(miner_fan_speed_rpm[24h]) > 0` (DMI-256 / DMI-192): on
+      # `Msg`-shaped machines pyasic permanently fabricates `0` on fan slots
+      # that never report non-zero RPM, creating 12 permanent false positives.
+      # A real fan that was spinning in the last 24h and stalls to 0 still
+      # passes the gate and fires immediately.
       - alert: MinerFanSpeedCritical
-        expr: miner_fan_speed_rpm < 2000 and on(ip, name, model) miner_is_mining == 1
+        expr: miner_fan_speed_rpm < 2000 and max_over_time(miner_fan_speed_rpm[24h]) > 0 and on(ip, name, model) miner_is_mining == 1
         for: 2m
         labels:
           severity: critical
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} fan {{ $labels.fan_id }} at {{ $value | printf \"%.0f\" }} RPM — critical"
           description: "Below the 2000 RPM critical threshold."
@@ -423,7 +423,7 @@ groups:
         labels:
           severity: warning
           component: miner
-          audience: agent
+          audience: digest
         annotations:
           summary: "Miner {{ $labels.name }} efficiency {{ $value | printf \"%.1f\" }} J/TH"
           description: "Above the 35 J/TH threshold."
